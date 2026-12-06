@@ -1,0 +1,112 @@
+const G = 9.81;
+
+// Sifat bendalir asas pada suhu rujukan (interpolasi linear ringkas untuk P&P)
+function getFluidProps(fluid, Tf_C) {
+  const Tf_K = Tf_C + 273.15;
+  const t = Math.max(0, Math.min(150, Tf_C));
+
+  if (fluid === 'air') {
+    const nu = (13.3 + 0.095 * t) * 1e-6; // m^2/s
+    const k = 0.0241 + 0.000075 * t;      // W/m.K
+    const Pr = 0.715 - 0.0002 * t;
+    const beta = 1 / Tf_K;                // Gas unggul
+    return { nu, k, Pr, beta, name: 'Udara' };
+  }
+  if (fluid === 'water') {
+    const nu = (1.52 - 0.011 * Math.min(t, 95)) * 1e-6;
+    const k = 0.569 + 0.0014 * Math.min(t, 95);
+    const Pr = Math.max(1.75, 11.2 - 0.11 * Math.min(t, 95));
+    const beta = (0.15 + 0.0065 * Math.min(t, 95)) * 1e-3;
+    return { nu: Math.max(0.29e-6, nu), k, Pr, beta, name: 'Air' };
+  }
+  // Minyak Enjin
+  const nu = Math.max(15e-6, (450 - 3.2 * Math.min(t, 120)) * 1e-6);
+  const k = 0.145 - 0.0001 * t;
+  const Pr = Math.max(150, 4500 - 35 * Math.min(t, 120));
+  const beta = 0.70e-3;
+  return { nu, k, Pr, beta, name: 'Minyak Enjin' };
+}
+
+export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
+  const dT = Ts - Tinf;
+  const absDT = Math.abs(dT);
+  const Tf = (Ts + Tinf) / 2;
+  const props = getFluidProps(fluid, Tf);
+
+  if (absDT < 0.1) {
+    return {
+      Tf, props, dT: 0, Gr: 0, Ra: 0, Nu: 0, h: 0, Q: 0,
+      regime: 'Tiada Aliran',
+      correlation: 'ΔT = 0 (Tiada Apungan)',
+      diagnosis: {
+        level: 'neutral',
+        text: 'Tiada perbezaan suhu (T_s = T_∞). Daya apungan adalah sifar, maka tiada aliran olakan semula jadi terhasil.'
+      }
+    };
+  }
+
+  const Gr = (G * props.beta * absDT * Math.pow(L, 3)) / Math.pow(props.nu, 2);
+  const Ra = Gr * props.Pr;
+
+  let Nu = 0;
+  let correlation = '';
+  let isTurbulent = false;
+  let isTrapped = false;
+
+  if (geometry === 'vertical') {
+    const term = Math.pow(1 + Math.pow(0.492 / props.Pr, 9 / 16), 8 / 27);
+    Nu = Math.pow(0.825 + (0.387 * Math.pow(Ra, 1 / 6)) / term, 2);
+    correlation = 'Churchill & Chu (Plat Menegak)';
+    isTurbulent = Ra >= 1e9;
+  } else if (geometry === 'cylinder') {
+    const term = Math.pow(1 + Math.pow(0.559 / props.Pr, 9 / 16), 8 / 27);
+    Nu = Math.pow(0.60 + (0.387 * Math.pow(Ra, 1 / 6)) / term, 2);
+    correlation = 'Churchill & Chu (Silinder)';
+    isTurbulent = Ra >= 1e9;
+  } else {
+    // Menentukan sama ada aliran bebas (panas di atas / sejuk di bawah) atau terperangkap
+    const isFreeFlow = (geometry === 'horiz_up' && dT > 0) || (geometry === 'horiz_down' && dT < 0);
+    if (isFreeFlow) {
+      if (Ra < 1e7) {
+        Nu = 0.54 * Math.pow(Ra, 0.25);
+        correlation = 'McAdams: 0.54 Ra^(1/4)';
+      } else {
+        Nu = 0.15 * Math.pow(Ra, 1 / 3);
+        correlation = 'McAdams: 0.15 Ra^(1/3)';
+        isTurbulent = true;
+      }
+    } else {
+      Nu = 0.27 * Math.pow(Ra, 0.25);
+      correlation = 'McAdams (Terperangkap): 0.27 Ra^(1/4)';
+      isTrapped = true;
+    }
+  }
+
+  const h = (Nu * props.k) / L;
+  // Kadar haba per meter lebar (W/m)
+  const areaPerMeter = geometry === 'cylinder' ? Math.PI * L : L;
+  const Q = h * areaPerMeter * dT;
+
+  let regime = isTurbulent ? 'Turbulen' : 'Laminar';
+  if (isTrapped) regime = 'Stratifikasi (Lemah)';
+
+  let diagnosis = { level: 'good', text: '' };
+  if (isTrapped) {
+    diagnosis = {
+      level: 'warn',
+      text: `Aliran terhalang! Bendalir ${dT > 0 ? 'panas terperangkap di bawah' : 'sejuk terperangkap di atas'} plat, menyebabkan pemindahan haba (h̄ = ${h.toFixed(1)} W/m²K) sangat rendah.`
+    };
+  } else if (isTurbulent) {
+    diagnosis = {
+      level: 'turbulent',
+      text: `Rejim Turbulen (Ra tinggi). Pusaran rawak meningkatkan pencampuran bendalir dan melonjakkan kadar pemindahan haba secara ketara.`
+    };
+  } else {
+    diagnosis = {
+      level: 'good',
+      text: `Rejim Laminar stabil. Bendalir ${dT > 0 ? 'panas naik' : 'sejuk turun'} secara teratur membentuk lapisan sempadan yang jelas di sepanjang permukaan.`
+    };
+  }
+
+  return { Tf, props, dT, Gr, Ra, Nu, h, Q, regime, correlation, isTurbulent, isTrapped, diagnosis };
+}
