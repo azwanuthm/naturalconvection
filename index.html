@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Studio Olakan Semula Jadi — P&P Pemindahan Haba</title>
+  <title>Studio Olakan Semula Jadi v3 — P&P Pemindahan Haba</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
     input[type="range"] { accent-color: #2563eb; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-800 antialiased">
+<body class="bg-slate-100 text-slate-800 antialiased">
   <div class="max-w-[1440px] mx-auto p-3 md:p-4">
     <!-- Bar Atas -->
     <header class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5 mb-3 shadow-sm">
@@ -21,7 +21,13 @@
         </div>
         <p class="text-xs text-slate-500">Simulasi daya apungan, lapisan sempadan, korelasi Nusselt & analisis sebab-akibat</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnPause" class="text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded-lg hover:bg-amber-200 transition">
+          ⏸ Jeda
+        </button>
+        <button id="btnCompare" class="text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1.5 rounded-lg hover:bg-indigo-100 transition">
+          📊 Bandingkan Orientasi
+        </button>
         <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-2.5 py-1.5 rounded-lg">
           <input type="checkbox" id="toggleCallouts" checked class="rounded text-blue-600" />
           Kad Terapung
@@ -36,18 +42,41 @@
       </div>
     </header>
 
+    <!-- Panel Perbandingan Orientasi (Boleh Togol) -->
+    <section id="comparePanel" class="hidden bg-white border border-indigo-200 rounded-xl p-3.5 mb-3 shadow-sm">
+      <div class="flex items-center justify-between mb-2.5">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-700">Perbandingan Pantas Orientasi (Parameter Semasa)</h2>
+          <p class="text-[11px] text-slate-500">Bandingkan pekali olakan purata (h̄) dan kadar haba (Q̇) bagi keempat-empat geometri pada bendalir, T<sub>s</sub>, T<sub>∞</sub>, dan L yang sama.</p>
+        </div>
+        <button id="btnCloseCompare" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-2 py-1 rounded bg-slate-100">Tutup ✕</button>
+      </div>
+      <div id="compareBars" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+    </section>
+
     <!-- Susun Atur 3-Zon -->
     <main class="grid grid-cols-1 lg:grid-cols-12 gap-3">
       
       <!-- ZON KIRI: Pratetap, Geometri & Parameter -->
       <section class="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3.5">
         <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">1. Pratetap Senario Nyata</h2>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">1. Pratetap Senario Nyata</h2>
+            <span id="customBadge" class="hidden text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Tersuai</span>
+          </div>
           <div class="grid grid-cols-2 gap-1.5" id="presetContainer">
-            <button data-preset="heatsink" class="preset-btn text-left text-xs p-2 rounded-lg border border-blue-500 bg-blue-50 font-semibold text-blue-800">Heatsink CPU<span class="block text-[10px] font-normal text-blue-600">Plat Menegak • Udara</span></button>
-            <button data-preset="floor" class="preset-btn text-left text-xs p-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Pemanas Lantai<span class="block text-[10px] text-slate-500">Mendatar Atas • Udara</span></button>
-            <button data-preset="ceiling" class="preset-btn text-left text-xs p-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Siling Panas<span class="block text-[10px] text-slate-500">Mendatar Bawah • Udara</span></button>
-            <button data-preset="pipe" class="preset-btn text-left text-xs p-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Paip Air Panas<span class="block text-[10px] text-slate-500">Silinder • Air</span></button>
+            <button data-preset="heatsink" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Heatsink CPU<span class="block text-[10px] opacity-80">Plat Menegak • Udara</span>
+            </button>
+            <button data-preset="floor" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Pemanas Lantai<span class="block text-[10px] opacity-80">Mendatar Atas • Udara</span>
+            </button>
+            <button data-preset="ceiling" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Siling Panas<span class="block text-[10px] opacity-80">Mendatar Bawah • Udara</span>
+            </button>
+            <button data-preset="pipe" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Paip Air Panas<span class="block text-[10px] opacity-80">Silinder • Air</span>
+            </button>
           </div>
         </div>
 
@@ -109,39 +138,39 @@
         </div>
       </section>
 
-      <!-- ZON TENGAH: Kanvas Simulasi 2D Masa Nyata -->
+      <!-- ZON TENGAH: Kanvas Simulasi 2D Masa Nyata (Latar Cerah Dinamik) -->
       <section class="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-col">
         <div class="flex items-center justify-between mb-2">
           <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Visualisasi Aliran Apungan & Kontur Suhu (2D)</span>
           <span id="regimeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Laminar</span>
         </div>
-        <div class="relative w-full flex-1 min-h-[400px] lg:min-h-[500px] bg-slate-950 rounded-lg overflow-hidden">
+        <div class="relative w-full flex-1 min-h-[400px] lg:min-h-[510px] border border-slate-200 rounded-lg overflow-hidden">
           <canvas id="simCanvas" class="w-full h-full block"></canvas>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mt-2 px-1">
-          <span>Petunjuk: Biru = ambien sejuk (pegun) • Oren/Merah = memanas (apungan laju) • Ekor panjang = halaju tinggi</span>
+          <span>Petunjuk: Warna objek & latar berubah ikut suhu • Ekor zarah menunjukkan kelajuan relatif</span>
           <span id="corrLabel" class="font-mono text-slate-700 font-semibold"></span>
         </div>
       </section>
 
-      <!-- ZON KANAN: 2 Graf Berasingan + Kad Metrik Gelap -->
+      <!-- ZON KANAN: 2 Graf Dinamik Berasingan + Kad Metrik Gelap -->
       <section class="lg:col-span-3 flex flex-col gap-3">
         <!-- Graf 1: Profil Halaju u(y) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
             <h3 class="text-xs font-bold text-slate-700">Profil Halaju u(y)</h3>
-            <span class="text-[10px] text-slate-400">u = 0 di dinding & luar</span>
+            <span id="velMeta" class="text-[10px] font-mono font-semibold text-blue-600">u_max ≈ -</span>
           </div>
-          <canvas id="chartVel" height="115" class="w-full"></canvas>
+          <canvas id="chartVel" height="125" class="w-full"></canvas>
         </div>
 
         <!-- Graf 2: Profil Suhu T(y) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
             <h3 class="text-xs font-bold text-slate-700">Profil Suhu T(y)</h3>
-            <span class="text-[10px] text-slate-400">T<sub>s</sub> → T<sub>∞</sub> merentasi δ<sub>t</sub></span>
+            <span id="tempMeta" class="text-[10px] font-mono font-semibold text-rose-600">δ_t / δ ≈ -</span>
           </div>
-          <canvas id="chartTemp" height="115" class="w-full"></canvas>
+          <canvas id="chartTemp" height="125" class="w-full"></canvas>
         </div>
 
         <!-- Kad Metrik Kejuruteraan (Gaya Gelap) -->

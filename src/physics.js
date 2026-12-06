@@ -31,9 +31,12 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
   const Tf = (Ts + Tinf) / 2;
   const props = getFluidProps(fluid, Tf);
 
+  // Nisbah ketebalan lapisan sempadan terma vs halaju: delta_t / delta ~ Pr^(-1/3)
+  const blRatio = Math.max(0.18, Math.min(1.12, Math.pow(props.Pr, -1 / 3)));
+
   if (absDT < 0.1) {
     return {
-      Tf, props, dT: 0, Gr: 0, Ra: 0, Nu: 0, h: 0, Q: 0,
+      Tf, props, dT: 0, Gr: 0, Ra: 0, Nu: 0, h: 0, Q: 0, uMax: 0, blRatio,
       regime: 'Tiada Aliran',
       correlation: 'ΔT = 0 (Tiada Apungan)',
       isTurbulent: false,
@@ -85,6 +88,11 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
   const areaPerMeter = geometry === 'cylinder' ? Math.PI * L : L;
   const Q = h * areaPerMeter * dT;
 
+  // Anggaran skala halaju apungan ciri: u_max ~ C * sqrt(g * beta * |dT| * L) / (1 + Pr^0.3)
+  const uChar = Math.sqrt(G * props.beta * absDT * L);
+  const regimeFactor = isTrapped ? 0.08 : (isTurbulent ? 0.34 : 0.26);
+  const uMax = (uChar * regimeFactor) / (0.65 + 0.35 * Math.pow(props.Pr, 0.25));
+
   let regime = isTurbulent ? 'Turbulen' : 'Laminar';
   if (isTrapped) regime = 'Stratifikasi (Lemah)';
 
@@ -106,5 +114,5 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
     };
   }
 
-  return { Tf, props, dT, Gr, Ra, Nu, h, Q, regime, correlation, isTurbulent, isTrapped, diagnosis };
+  return { Tf, props, dT, Gr, Ra, Nu, h, Q, uMax, blRatio, regime, correlation, isTurbulent, isTrapped, diagnosis };
 }
