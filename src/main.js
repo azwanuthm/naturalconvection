@@ -47,7 +47,6 @@ function drawProfileChart(canvas, type, res) {
   const H = canvas.height = 115;
   ctx.clearRect(0, 0, W, H);
 
-  // Paksi
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -62,13 +61,11 @@ function drawProfileChart(canvas, type, res) {
 
   const plotW = W - 44, plotH = H - 32;
   for (let i = 0; i <= 50; i++) {
-    const eta = i / 50; // 0 di dinding, 1 di pinggir lapisan sempadan
+    const eta = i / 50;
     let val = 0;
     if (type === 'vel') {
-      // Profil halaju olakan semula jadi: u ~ eta * (1 - eta)^2
       val = (eta * Math.pow(1 - eta, 2)) / 0.148;
     } else {
-      // Profil suhu: theta ~ (1 - eta)^2
       val = Math.pow(1 - eta, 2);
     }
     const x = 28 + eta * plotW;
@@ -98,7 +95,6 @@ function update() {
 
   const res = calculateNaturalConvection(params);
 
-  // Kemas kini Metrik
   els.metricTf.textContent = `T_f = ${res.Tf.toFixed(1)} °C`;
   els.mGr.textContent = formatSci(res.Gr);
   els.mPr.textContent = res.props.Pr.toFixed(2);
@@ -108,7 +104,6 @@ function update() {
   els.mQ.textContent = `${res.Q.toFixed(1)} W/m`;
   els.corrLabel.textContent = res.correlation;
 
-  // Kemas kini Lencana Rejim & Kotak Diagnosis
   els.regimeBadge.textContent = res.regime;
   const diagStyles = {
     good: 'bg-emerald-50 border-emerald-200 text-emerald-900',
@@ -119,18 +114,15 @@ function update() {
   els.diagnosisBox.className = `mt-auto p-3 rounded-lg border text-xs leading-relaxed ${diagStyles[res.diagnosis.level]}`;
   els.diagnosisBox.innerHTML = `<strong class="block mb-0.5">Diagnosis Fizikal:</strong>${res.diagnosis.text}`;
 
-  // Lukis 2 Graf Berasingan
   drawProfileChart(els.chartVel, 'vel', res);
   drawProfileChart(els.chartTemp, 'temp', res);
 
-  // Hantar ke enjin animasi
   sim.updateState(params, res, {
     showCallouts: els.toggleCallouts.checked,
     showBL: els.toggleBL.checked
   });
 }
 
-// Pendengar Acara
 ['geometry', 'fluid', 'sliderTs', 'sliderTinf', 'sliderL', 'toggleCallouts', 'toggleBL'].forEach(id => {
   els[id].addEventListener('input', update);
 });
@@ -151,7 +143,6 @@ document.getElementById('btnFullscreen').addEventListener('click', () => {
   window.open(window.location.href, '_blank');
 });
 
-// Gelung Animasi 60 FPS
 function loop() {
   sim.draw();
   requestAnimationFrame(loop);

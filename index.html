@@ -24,7 +24,7 @@
       <div class="flex items-center gap-2">
         <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-2.5 py-1.5 rounded-lg">
           <input type="checkbox" id="toggleCallouts" checked class="rounded text-blue-600" />
-          Label Anotasi
+          Kad Terapung
         </label>
         <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-2.5 py-1.5 rounded-lg">
           <input type="checkbox" id="toggleBL" checked class="rounded text-blue-600" />
@@ -115,11 +115,11 @@
           <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Visualisasi Aliran Apungan & Kontur Suhu (2D)</span>
           <span id="regimeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Laminar</span>
         </div>
-        <div class="relative w-full flex-1 min-h-[380px] lg:min-h-[480px] bg-slate-950 rounded-lg overflow-hidden">
+        <div class="relative w-full flex-1 min-h-[400px] lg:min-h-[500px] bg-slate-950 rounded-lg overflow-hidden">
           <canvas id="simCanvas" class="w-full h-full block"></canvas>
         </div>
-        <div class="flex items-center justify-between text-[11px] text-slate-500 mt-2 px-1">
-          <span>Petunjuk: Zarah merah = bendalir panas (ketumpatan rendah) • Zarah biru = bendalir sejuk</span>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mt-2 px-1">
+          <span>Petunjuk: Biru = ambien sejuk (pegun) • Oren/Merah = memanas (apungan laju) • Ekor panjang = halaju tinggi</span>
           <span id="corrLabel" class="font-mono text-slate-700 font-semibold"></span>
         </div>
       </section>
