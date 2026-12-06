@@ -1,5 +1,12 @@
 const G = 9.81;
 
+export const GEOM_META = {
+  vertical:   { name: 'Plat Menegak', short: 'Menegak', dimLabel: 'L' },
+  horiz_up:   { name: 'Plat Mendatar (Hadap Atas)', short: 'Mendatar Atas', dimLabel: 'L_c' },
+  horiz_down: { name: 'Plat Mendatar (Hadap Bawah)', short: 'Mendatar Bawah', dimLabel: 'L_c' },
+  cylinder:   { name: 'Silinder Mendatar (Paip)', short: 'Silinder', dimLabel: 'D' }
+};
+
 function getFluidProps(fluid, Tf_C) {
   const Tf_K = Tf_C + 273.15;
   const t = Math.max(0, Math.min(150, Tf_C));
@@ -9,20 +16,20 @@ function getFluidProps(fluid, Tf_C) {
     const k = 0.0241 + 0.000075 * t;
     const Pr = 0.715 - 0.0002 * t;
     const beta = 1 / Tf_K;
-    return { nu, k, Pr, beta, name: 'Udara' };
+    return { nu, k, Pr, beta, name: 'Udara', isGas: true };
   }
   if (fluid === 'water') {
     const nu = (1.52 - 0.011 * Math.min(t, 95)) * 1e-6;
     const k = 0.569 + 0.0014 * Math.min(t, 95);
     const Pr = Math.max(1.75, 11.2 - 0.11 * Math.min(t, 95));
     const beta = (0.15 + 0.0065 * Math.min(t, 95)) * 1e-3;
-    return { nu: Math.max(0.29e-6, nu), k, Pr, beta, name: 'Air' };
+    return { nu: Math.max(0.29e-6, nu), k, Pr, beta, name: 'Air', isGas: false };
   }
   const nu = Math.max(15e-6, (450 - 3.2 * Math.min(t, 120)) * 1e-6);
   const k = 0.145 - 0.0001 * t;
   const Pr = Math.max(150, 4500 - 35 * Math.min(t, 120));
   const beta = 0.70e-3;
-  return { nu, k, Pr, beta, name: 'Minyak Enjin' };
+  return { nu, k, Pr, beta, name: 'Minyak Enjin', isGas: false };
 }
 
 export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
@@ -30,8 +37,6 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
   const absDT = Math.abs(dT);
   const Tf = (Ts + Tinf) / 2;
   const props = getFluidProps(fluid, Tf);
-
-  // Nisbah ketebalan lapisan sempadan terma vs halaju: delta_t / delta ~ Pr^(-1/3)
   const blRatio = Math.max(0.18, Math.min(1.12, Math.pow(props.Pr, -1 / 3)));
 
   if (absDT < 0.1) {
@@ -39,6 +44,7 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
       Tf, props, dT: 0, Gr: 0, Ra: 0, Nu: 0, h: 0, Q: 0, uMax: 0, blRatio,
       regime: 'Tiada Aliran',
       correlation: 'ΔT = 0 (Tiada Apungan)',
+      formulaText: 'Nu = 0 (Tiada perbezaan suhu)',
       isTurbulent: false,
       isTrapped: false,
       diagnosis: {
@@ -53,6 +59,7 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
 
   let Nu = 0;
   let correlation = '';
+  let formulaText = '';
   let isTurbulent = false;
   let isTrapped = false;
 
@@ -60,11 +67,13 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
     const term = Math.pow(1 + Math.pow(0.492 / props.Pr, 9 / 16), 8 / 27);
     Nu = Math.pow(0.825 + (0.387 * Math.pow(Ra, 1 / 6)) / term, 2);
     correlation = 'Churchill & Chu (Plat Menegak)';
+    formulaText = 'Nū_L = [ 0.825 + 0.387 · Ra_L^(1/6) / (1 + (0.492/Pr)^(9/16))^(8/27) ]²';
     isTurbulent = Ra >= 1e9;
   } else if (geometry === 'cylinder') {
     const term = Math.pow(1 + Math.pow(0.559 / props.Pr, 9 / 16), 8 / 27);
     Nu = Math.pow(0.60 + (0.387 * Math.pow(Ra, 1 / 6)) / term, 2);
     correlation = 'Churchill & Chu (Silinder)';
+    formulaText = 'Nū_D = [ 0.60 + 0.387 · Ra_D^(1/6) / (1 + (0.559/Pr)^(9/16))^(8/27) ]²';
     isTurbulent = Ra >= 1e9;
   } else {
     const isFreeFlow = (geometry === 'horiz_up' && dT > 0) || (geometry === 'horiz_down' && dT < 0);
@@ -72,14 +81,17 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
       if (Ra < 1e7) {
         Nu = 0.54 * Math.pow(Ra, 0.25);
         correlation = 'McAdams: 0.54 Ra^(1/4)';
+        formulaText = 'Nū_L = 0.54 · Ra_L^(1/4)  (Aliran Bebas Laminar, Ra < 10⁷)';
       } else {
         Nu = 0.15 * Math.pow(Ra, 1 / 3);
         correlation = 'McAdams: 0.15 Ra^(1/3)';
+        formulaText = 'Nū_L = 0.15 · Ra_L^(1/3)  (Aliran Bebas Turbulen, Ra ≥ 10⁷)';
         isTurbulent = true;
       }
     } else {
       Nu = 0.27 * Math.pow(Ra, 0.25);
       correlation = 'McAdams (Terperangkap): 0.27 Ra^(1/4)';
+      formulaText = 'Nū_L = 0.27 · Ra_L^(1/4)  (Aliran Terhalang / Stratifikasi)';
       isTrapped = true;
     }
   }
@@ -88,7 +100,6 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
   const areaPerMeter = geometry === 'cylinder' ? Math.PI * L : L;
   const Q = h * areaPerMeter * dT;
 
-  // Anggaran skala halaju apungan ciri: u_max ~ C * sqrt(g * beta * |dT| * L) / (1 + Pr^0.3)
   const uChar = Math.sqrt(G * props.beta * absDT * L);
   const regimeFactor = isTrapped ? 0.08 : (isTurbulent ? 0.34 : 0.26);
   const uMax = (uChar * regimeFactor) / (0.65 + 0.35 * Math.pow(props.Pr, 0.25));
@@ -114,5 +125,8 @@ export function calculateNaturalConvection({ geometry, fluid, Ts, Tinf, L }) {
     };
   }
 
-  return { Tf, props, dT, Gr, Ra, Nu, h, Q, uMax, blRatio, regime, correlation, isTurbulent, isTrapped, diagnosis };
+  return {
+    Tf, props, dT, Gr, Ra, Nu, h, Q, uMax, blRatio, areaPerMeter,
+    regime, correlation, formulaText, isTurbulent, isTrapped, diagnosis
+  };
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Studio Olakan Semula Jadi v3 — P&P Pemindahan Haba</title>
+  <title>Studio Olakan Semula Jadi v4 — P&P Pemindahan Haba</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
@@ -19,14 +19,11 @@
           <span class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-700 rounded">P&P Terma & Bendalir</span>
           <h1 class="text-base md:text-lg font-bold text-slate-900">Studio Olakan Semula Jadi (Natural Convection)</h1>
         </div>
-        <p class="text-xs text-slate-500">Simulasi daya apungan, lapisan sempadan, korelasi Nusselt & analisis sebab-akibat</p>
+        <p class="text-xs text-slate-500">Visualisasi fizik tepat, prob pengukur maya, graf adaptif & pengiraan langkah demi langkah</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button id="btnPause" class="text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded-lg hover:bg-amber-200 transition">
           ⏸ Jeda
-        </button>
-        <button id="btnCompare" class="text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1.5 rounded-lg hover:bg-indigo-100 transition">
-          📊 Bandingkan Orientasi
         </button>
         <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-2.5 py-1.5 rounded-lg">
           <input type="checkbox" id="toggleCallouts" checked class="rounded text-blue-600" />
@@ -34,7 +31,7 @@
         </label>
         <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-2.5 py-1.5 rounded-lg">
           <input type="checkbox" id="toggleBL" checked class="rounded text-blue-600" />
-          Lapisan Sempadan
+          Keratan & Sempadan
         </label>
         <button id="btnFullscreen" class="text-xs font-semibold bg-slate-900 text-white px-3 py-1.5 rounded-lg hover:bg-slate-700 transition">
           Skrin Penuh ↗
@@ -42,20 +39,26 @@
       </div>
     </header>
 
-    <!-- Panel Perbandingan Orientasi (Boleh Togol) -->
-    <section id="comparePanel" class="hidden bg-white border border-indigo-200 rounded-xl p-3.5 mb-3 shadow-sm">
-      <div class="flex items-center justify-between mb-2.5">
-        <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-700">Perbandingan Pantas Orientasi (Parameter Semasa)</h2>
-          <p class="text-[11px] text-slate-500">Bandingkan pekali olakan purata (h̄) dan kadar haba (Q̇) bagi keempat-empat geometri pada bendalir, T<sub>s</sub>, T<sub>∞</sub>, dan L yang sama.</p>
-        </div>
-        <button id="btnCloseCompare" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-2 py-1 rounded bg-slate-100">Tutup ✕</button>
+    <!-- Bar Navigasi Tab -->
+    <nav class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl p-1.5 mb-3 shadow-sm">
+      <div class="flex flex-wrap gap-1.5" role="tablist">
+        <button data-tab="sim" class="tab-btn px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-blue-600 text-white shadow-xs">
+          1. Simulasi & Visualisasi
+        </button>
+        <button data-tab="calc" class="tab-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:bg-slate-100">
+          2. Pengiraan Langkah demi Langkah
+        </button>
+        <button data-tab="compare" class="tab-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:bg-slate-100">
+          3. Bandingkan Orientasi & Konteks P&P
+        </button>
       </div>
-      <div id="compareBars" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
-    </section>
+      <div id="activeContextPill" class="text-[11px] font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
+        <!-- Ringkasan parameter aktif -->
+      </div>
+    </nav>
 
-    <!-- Susun Atur 3-Zon -->
-    <main class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+    <!-- TAB 1: SIMULASI & VISUALISASI (3-ZON) -->
+    <main id="tab-sim" class="grid grid-cols-1 lg:grid-cols-12 gap-3">
       
       <!-- ZON KIRI: Pratetap, Geometri & Parameter -->
       <section class="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3.5">
@@ -106,7 +109,12 @@
         <hr class="border-slate-100" />
 
         <div class="space-y-3">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">3. Parameter Operasi</h2>
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">3. Parameter Operasi</h2>
+            <button id="btnFlipTemp" title="Songsangkan suhu permukaan dan suhu ambien" class="text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 px-2 py-0.5 rounded-md transition">
+              ⇄ Tukar Panas/Sejuk
+            </button>
+          </div>
           
           <div>
             <div class="flex justify-between text-xs mb-1">
@@ -121,7 +129,7 @@
               <span class="font-medium text-slate-700">Suhu Ambien (T<sub>∞</sub>)</span>
               <span id="valTinf" class="font-bold text-blue-600">25 °C</span>
             </div>
-            <input type="range" id="sliderTinf" min="5" max="100" value="25" step="1" class="w-full" />
+            <input type="range" id="sliderTinf" min="5" max="150" value="25" step="1" class="w-full" />
           </div>
 
           <div>
@@ -134,48 +142,49 @@
         </div>
 
         <!-- Kotak Diagnosis / Sanity Check -->
-        <div id="diagnosisBox" class="mt-auto p-3 rounded-lg border text-xs leading-relaxed">
-        </div>
+        <div id="diagnosisBox" class="mt-auto p-3 rounded-lg border text-xs leading-relaxed"></div>
       </section>
 
-      <!-- ZON TENGAH: Kanvas Simulasi 2D Masa Nyata (Latar Cerah Dinamik) -->
+      <!-- ZON TENGAH: Kanvas Simulasi 2D Masa Nyata + Prob Maya -->
       <section class="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-col">
         <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Visualisasi Aliran Apungan & Kontur Suhu (2D)</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Visualisasi Aliran Apungan & Prob Maya (2D)</span>
           <span id="regimeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Laminar</span>
         </div>
-        <div class="relative w-full flex-1 min-h-[400px] lg:min-h-[510px] border border-slate-200 rounded-lg overflow-hidden">
+        <div class="relative w-full flex-1 min-h-[410px] lg:min-h-[515px] border border-slate-200 rounded-lg overflow-hidden cursor-crosshair">
           <canvas id="simCanvas" class="w-full h-full block"></canvas>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mt-2 px-1">
-          <span>Petunjuk: Warna objek & latar berubah ikut suhu • Ekor zarah menunjukkan kelajuan relatif</span>
+          <span>Tip: Gerakkan kursor pada kanvas untuk <strong>Prob Suhu & Halaju</strong> • Garis <strong class="text-indigo-600">A–A'</strong> ialah keratan graf</span>
           <span id="corrLabel" class="font-mono text-slate-700 font-semibold"></span>
         </div>
       </section>
 
-      <!-- ZON KANAN: 2 Graf Dinamik Berasingan + Kad Metrik Gelap -->
+      <!-- ZON KANAN: 2 Graf Adaptif Mengikut Geometri + Kad Metrik Gelap -->
       <section class="lg:col-span-3 flex flex-col gap-3">
-        <!-- Graf 1: Profil Halaju u(y) -->
+        <!-- Graf 1 (Adaptif) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
-            <h3 class="text-xs font-bold text-slate-700">Profil Halaju u(y)</h3>
-            <span id="velMeta" class="text-[10px] font-mono font-semibold text-blue-600">u_max ≈ -</span>
+            <h3 id="chart1Title" class="text-xs font-bold text-slate-700">Profil Halaju u(y)</h3>
+            <span id="chart1Meta" class="text-[10px] font-mono font-semibold text-blue-600">-</span>
           </div>
-          <canvas id="chartVel" height="125" class="w-full"></canvas>
+          <canvas id="chart1" height="125" class="w-full"></canvas>
+          <p id="chart1Caption" class="text-[10px] text-slate-500 mt-1 leading-tight"></p>
         </div>
 
-        <!-- Graf 2: Profil Suhu T(y) -->
+        <!-- Graf 2 (Adaptif) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
-            <h3 class="text-xs font-bold text-slate-700">Profil Suhu T(y)</h3>
-            <span id="tempMeta" class="text-[10px] font-mono font-semibold text-rose-600">δ_t / δ ≈ -</span>
+            <h3 id="chart2Title" class="text-xs font-bold text-slate-700">Profil Suhu T(y)</h3>
+            <span id="chart2Meta" class="text-[10px] font-mono font-semibold text-rose-600">-</span>
           </div>
-          <canvas id="chartTemp" height="125" class="w-full"></canvas>
+          <canvas id="chart2" height="125" class="w-full"></canvas>
+          <p id="chart2Caption" class="text-[10px] text-slate-500 mt-1 leading-tight"></p>
         </div>
 
         <!-- Kad Metrik Kejuruteraan (Gaya Gelap) -->
         <div class="bg-slate-900 text-slate-100 rounded-xl p-3.5 shadow-sm flex-1 flex flex-col justify-between">
-          <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2.5">
+          <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
             <span class="text-xs font-bold uppercase tracking-wider text-blue-400">Metrik Olakan Semula Jadi</span>
             <span id="metricTf" class="text-[11px] font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">T_f = 52.5°C</span>
           </div>
@@ -190,6 +199,43 @@
         </div>
       </section>
     </main>
+
+    <!-- TAB 2: PENGIRAAN LANGKAH DEMI LANGKAH -->
+    <section id="tab-calc" class="hidden space-y-3">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 md:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
+          <div>
+            <h2 class="text-sm md:text-base font-bold text-slate-900">Pecahan Pengiraan Kejuruteraan (Langkah demi Langkah)</h2>
+            <p class="text-xs text-slate-500">Semua nilai dikemas kini secara langsung mengikut parameter yang anda tetapkan pada Tab Simulasi.</p>
+          </div>
+          <button data-goto="sim" class="goto-btn text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100">
+            ← Ubah Parameter di Simulasi
+          </button>
+        </div>
+        <div id="calcContent" class="space-y-4"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PERBANDINGAN ORIENTASI & KONTEKS P&P -->
+    <section id="tab-compare" class="hidden space-y-3">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 md:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
+          <div>
+            <h2 class="text-sm md:text-base font-bold text-slate-900">Perbandingan Orientasi & Pembinaan Intuisi Reka Bentuk</h2>
+            <p class="text-xs text-slate-500">Mengapa orientasi permukaan yang sama boleh mengubah kadar penyejukan sehingga 3–4 kali ganda?</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btnFlipTempCompare" class="text-xs font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 px-3 py-1.5 rounded-lg transition">
+              ⇄ Cuba Songsangkan Panas ↔ Sejuk
+            </button>
+            <button data-goto="sim" class="goto-btn text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100">
+              ← Kembali ke Simulasi
+            </button>
+          </div>
+        </div>
+        <div id="compareContent" class="space-y-4"></div>
+      </div>
+    </section>
   </div>
 
   <script type="module" src="/src/main.js"></script>
