@@ -3,15 +3,20 @@ import { ConvectionSim } from './simulation.js';
 import { renderAdaptiveCharts } from './charts.js';
 
 const PRESETS = {
-  heatsink: { geometry: 'vertical', fluid: 'air', Ts: 80, Tinf: 25, L: 0.30 },
-  floor:    { geometry: 'horiz_up', fluid: 'air', Ts: 45, Tinf: 20, L: 1.00 },
-  ceiling:  { geometry: 'horiz_down', fluid: 'air', Ts: 65, Tinf: 25, L: 0.80 },
-  pipe:     { geometry: 'cylinder', fluid: 'water', Ts: 70, Tinf: 20, L: 0.10 }
+  heatsink: { geometry: 'vertical',      fluid: 'air',   Ts: 80, Tinf: 25, L: 0.30, tilt: 30 },
+  solar:    { geometry: 'inclined_up',   fluid: 'air',   Ts: 65, Tinf: 30, L: 1.00, tilt: 30 },
+  floor:    { geometry: 'horiz_up',      fluid: 'air',   Ts: 45, Tinf: 20, L: 1.00, tilt: 30 },
+  ceiling:  { geometry: 'horiz_down',    fluid: 'air',   Ts: 65, Tinf: 25, L: 0.80, tilt: 30 },
+  roof:     { geometry: 'inclined_down', fluid: 'air',   Ts: 55, Tinf: 28, L: 1.20, tilt: 45 },
+  pipe:     { geometry: 'cylinder',      fluid: 'water', Ts: 70, Tinf: 20, L: 0.10, tilt: 30 }
 };
 
 const els = {
   geometry: document.getElementById('geometry'),
   fluid: document.getElementById('fluid'),
+  tiltControlBox: document.getElementById('tiltControlBox'),
+  sliderTilt: document.getElementById('sliderTilt'),
+  valTilt: document.getElementById('valTilt'),
   sliderTs: document.getElementById('sliderTs'),
   sliderTinf: document.getElementById('sliderTinf'),
   sliderL: document.getElementById('sliderL'),
@@ -87,26 +92,24 @@ function switchTab(tabName) {
   }
 }
 
-// TAB 2: Penjana Pecahan Pengiraan Langkah demi Langkah
 function renderCalculationTab(params, res) {
   const gMeta = GEOM_META[params.geometry];
   const d = gMeta.dimLabel;
   const absDT = Math.abs(res.dT);
+  const isInclined = params.geometry === 'inclined_up' || params.geometry === 'inclined_down';
 
   els.calcContent.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
-      <!-- Andaian Fizikal -->
       <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
         <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">1. Andaian Fizikal Model</h3>
         <ul class="text-xs text-slate-700 space-y-1.5 list-disc pl-4">
-          <li>Aliran dalam keadaan <strong>mantap (steady-state)</strong> dan bendalir tak boleh mampat (penghampiran Boussinesq).</li>
+          <li>Aliran dalam keadaan <strong>mantap (steady-state)</strong> dengan penghampiran Boussinesq.</li>
           <li>Suhu permukaan <strong>isoterma (T<sub>s</sub> = ${params.Ts}°C)</strong> dan suhu ambien malar (T<sub>∞</sub> = ${params.Tinf}°C).</li>
-          <li>Kesan pemindahan haba melalui <strong>sinaran (radiation)</strong> diabaikan bagi memfokuskan mekanisme olakan.</li>
-          <li>Semua sifat termofizikal dinilai pada suhu filem <strong>T<sub>f</sub> = ${res.Tf.toFixed(1)}°C</strong>.</li>
+          <li>Pemindahan haba melalui <strong>sinaran (radiation)</strong> diabaikan bagi memfokuskan olakan.</li>
+          ${isInclined ? `<li>Bagi plat senget (θ = ${params.tilt}°), pecutan graviti berkesan ialah <strong>g<sub>eff</sub> = g·cos(${params.tilt}°) = ${res.gEff.toFixed(2)} m/s²</strong> (had sah buku teks: 0° ≤ θ ≤ 60°).</li>` : `<li>Semua sifat termofizikal dinilai pada suhu filem <strong>T<sub>f</sub> = ${res.Tf.toFixed(1)}°C</strong>.</li>`}
         </ul>
       </div>
 
-      <!-- Sifat Termofizikal Bendalir -->
       <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
         <h3 class="text-xs font-bold uppercase tracking-wider text-blue-800 mb-2">2. Sifat ${res.props.name} pada T<sub>f</sub> = ${res.Tf.toFixed(1)}°C</h3>
         <div class="space-y-1.5 text-xs font-mono text-slate-800">
@@ -118,19 +121,17 @@ function renderCalculationTab(params, res) {
         <p class="text-[11px] text-blue-700 mt-2">${res.props.isGas ? 'Untuk gas unggul, β = 1 / T_f(K).' : 'Untuk cecair, β diperoleh daripada jadual sifat termofizikal.'}</p>
       </div>
 
-      <!-- Semakan Kebolehpercayaan -->
       <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
         <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-800 mb-2">3. Semakan Dimensi & Realiti</h3>
         <div class="text-xs text-emerald-950 space-y-1.5">
-          <p><strong>Geometri:</strong> ${gMeta.name} (${d} = ${params.L.toFixed(2)} m)</p>
+          <p><strong>Geometri:</strong> ${gMeta.name} (${d} = ${params.L.toFixed(2)} m${isInclined ? `, θ = ${params.tilt}°` : ''})</p>
           <p><strong>Rejim Dikesan:</strong> <span class="font-bold">${res.regime}</span></p>
           <p><strong>Korelasi Aktif:</strong> ${res.correlation}</p>
-          <p class="pt-1 text-[11px] text-emerald-800">Julat ralat tipikal korelasi empirikal buku teks berbanding eksperimen sebenar adalah sekitar <strong>±10% hingga ±20%</strong>.</p>
+          <p class="pt-1 text-[11px] text-emerald-800">Julat ralat tipikal korelasi empirikal buku teks berbanding eksperimen sebenar ialah <strong>±10% hingga ±20%</strong>.</p>
         </div>
       </div>
     </div>
 
-    <!-- Pengiraan Berangka Langkah demi Langkah -->
     <div class="border border-slate-200 rounded-xl overflow-hidden">
       <div class="bg-slate-900 text-white px-4 py-2 text-xs font-bold uppercase tracking-wider">
         Langkah Pengiraan Berangka (Unit SI)
@@ -143,7 +144,7 @@ function renderCalculationTab(params, res) {
         </div>
         <div class="p-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
           <div class="md:col-span-3 font-bold text-slate-800">Langkah 2: Nombor Grashof (Gr)</div>
-          <div class="md:col-span-6 font-mono text-slate-600">Gr = g·β·|T<sub>s</sub>−T<sub>∞</sub>|·${d}³ / ν² = 9.81 · ${res.props.beta.toExponential(2)} · ${absDT} · (${params.L.toFixed(2)})³ / (${res.props.nu.toExponential(2)})²</div>
+          <div class="md:col-span-6 font-mono text-slate-600">Gr = ${isInclined ? `(g·cos ${params.tilt}°)` : 'g'}·β·|T<sub>s</sub>−T<sub>∞</sub>|·${d}³ / ν² = ${res.gEff.toFixed(2)} · ${res.props.beta.toExponential(2)} · ${absDT} · (${params.L.toFixed(2)})³ / (${res.props.nu.toExponential(2)})²</div>
           <div class="md:col-span-3 md:text-right font-mono font-bold text-slate-900">${formatSci(res.Gr)}</div>
         </div>
         <div class="p-3.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
@@ -171,22 +172,23 @@ function renderCalculationTab(params, res) {
   `;
 }
 
-// TAB 3: Perbandingan Orientasi + Konteks P&P Mendalam
 function renderCompareTab(params) {
   const isHot = params.Ts > params.Tinf;
   const isZero = Math.abs(params.Ts - params.Tinf) < 0.1;
 
   const contexts = {
     vertical: isHot
-      ? 'Aliran apungan naik lancar selari dengan dinding. Pilihan paling seimbang untuk heatsink elektronik dan dinding bilik.'
+      ? 'Aliran apungan naik lancar selari dinding (g penuh = 9.81 m/s²). Pilihan seimbang untuk heatsink & dinding bilik.'
       : 'Bendalir sejuk memecut turun di sepanjang dinding (seperti kaca tingkap berhawa dingin).',
+    inclined_up: `Plat senget θ=${params.tilt}° (g·cos θ = ${(9.81 * Math.cos(params.tilt * Math.PI / 180)).toFixed(2)} m/s²). ${isHot ? 'Komponen g·sin θ menarik udara panas menjauhi plat (seperti panel solar).' : 'Komponen g·sin θ menekan udara sejuk rapat ke permukaan.'}`,
+    inclined_down: `Plat senget θ=${params.tilt}° (g·cos θ = ${(9.81 * Math.cos(params.tilt * Math.PI / 180)).toFixed(2)} m/s²). ${isHot ? 'Komponen g·sin θ menekan udara panas rapat ke dinding (aliran stabil & melekat, cth: bawah bumbung).' : 'Komponen g·sin θ menarik udara sejuk menjauhi permukaan.'}`,
     horiz_up: isHot
-      ? 'Sangat cekap! Udara panas naik bebas ke ruang terbuka tanpa halangan (prinsip pemanas lantai / plat panas menghadap atas).'
-      : 'TERPERANGKAP! Bendalir sejuk (lebih tumpat) mendap di atas plat dan sukar mengalir keluar → h̄ jatuh mendadak.',
+      ? 'Sangat cekap! Udara panas naik bebas ke ruang terbuka tanpa halangan (pemanas lantai).'
+      : 'TERPERANGKAP! Bendalir sejuk mendap di atas plat dan sukar mengalir keluar → h̄ jatuh mendadak.',
     horiz_down: isHot
-      ? 'TERPERANGKAP! Bendalir panas (ringan) tersekat di bawah plat pepejal dan terpaksa merayap perlahan ke pinggir → h̄ paling lemah.'
-      : 'Sangat cekap! Bendalir sejuk jatuh bebas ke bawah tanpa halangan (sebab itu unit penyaman udara dipasang di bahagian atas bilik).',
-    cylinder: 'Aliran membelah mengelilingi lengkung luar paip; h(θ) paling tinggi di titik genangan dan luas permukaan (πD) jauh lebih besar per meter.'
+      ? 'TERPERANGKAP! Bendalir panas tersekat di bawah plat dan merayap perlahan ke pinggir → h̄ paling lemah.'
+      : 'Sangat cekap! Bendalir sejuk jatuh bebas ke bawah tanpa halangan (prinsip penyaman udara).',
+    cylinder: 'Aliran membelah mengelilingi lengkung luar paip; h(θ) paling tinggi di titik genangan dan luas permukaan (πD) lebih besar per meter.'
   };
 
   const items = Object.keys(GEOM_META).map(key => {
@@ -200,53 +202,50 @@ function renderCompareTab(params) {
   const worst = items.reduce((a, b) => (b.res.h < a.res.h ? b : a));
 
   els.compareContent.innerHTML = `
-    <!-- Ringkasan Konteks Semasa -->
     <div class="p-3.5 rounded-xl ${isZero ? 'bg-slate-100 border-slate-200' : (isHot ? 'bg-rose-50/70 border-rose-200' : 'bg-blue-50/70 border-blue-200')} border text-xs leading-relaxed">
-      <strong class="text-slate-900">Senario Aktif (${isZero ? 'Tiada ΔT' : (isHot ? 'Permukaan Lebih Panas daripada Ambien: T_s > T_∞' : 'Permukaan Lebih Sejuk daripada Ambien: T_s < T_∞')}):</strong>
+      <strong class="text-slate-900">Senario Aktif (${isZero ? 'Tiada ΔT' : (isHot ? 'Permukaan Panas: T_s > T_∞' : 'Permukaan Sejuk: T_s < T_∞')}):</strong>
       ${isZero
         ? 'Tetapkan perbezaan suhu (T_s ≠ T_∞) untuk membandingkan kecekapan orientasi.'
-        : `Pada bendalir <strong>${best.res.props.name}</strong> dan L = <strong>${params.L.toFixed(2)} m</strong>, orientasi paling cekap dari segi pekali h̄ ialah <strong>${best.meta.name}</strong> (h̄ = ${best.res.h.toFixed(1)} W/m²K) — iaitu <strong>${(best.res.h / minH).toFixed(1)}× lebih tinggi</strong> berbanding <strong>${worst.meta.name}</strong> (h̄ = ${worst.res.h.toFixed(1)} W/m²K).`}
+        : `Pada bendalir <strong>${best.res.props.name}</strong>, L = <strong>${params.L.toFixed(2)} m</strong>, dan sudut senget θ = <strong>${params.tilt}°</strong>, orientasi paling cekap ialah <strong>${best.meta.name}</strong> (h̄ = ${best.res.h.toFixed(1)} W/m²K) — iaitu <strong>${(best.res.h / minH).toFixed(1)}× lebih tinggi</strong> berbanding <strong>${worst.meta.name}</strong> (h̄ = ${worst.res.h.toFixed(1)} W/m²K).`}
     </div>
 
-    <!-- 4 Kad Perbandingan Geometri -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
       ${items.map(item => {
         const pct = Math.round((item.res.h / maxH) * 100);
         const mult = isZero ? '0.0' : (item.res.h / minH).toFixed(1);
         return `
-          <div class="p-4 rounded-xl border ${item.active ? 'border-blue-500 bg-blue-50/40 ring-1 ring-blue-200' : 'border-slate-200 bg-white'} flex flex-col justify-between gap-2.5">
+          <div class="p-3.5 rounded-xl border ${item.active ? 'border-blue-500 bg-blue-50/40 ring-1 ring-blue-200' : 'border-slate-200 bg-white'} flex flex-col justify-between gap-2">
             <div>
-              <div class="flex items-center justify-between gap-2 mb-1.5">
-                <span class="text-sm font-bold text-slate-900">${item.meta.name} ${item.active ? '<span class="text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded ml-1">Aktif</span>' : ''}</span>
-                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${item.res.isTrapped ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">${item.res.regime}</span>
+              <div class="flex items-center justify-between gap-1.5 mb-1.5">
+                <span class="text-xs font-bold text-slate-900">${item.meta.name} ${item.active ? '<span class="text-[9px] bg-blue-600 text-white px-1.5 py-0.5 rounded ml-1">Aktif</span>' : ''}</span>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${item.res.isTrapped || item.res.outOfRange ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">${item.res.regime}</span>
               </div>
-              <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden mb-2">
+              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden mb-2">
                 <div class="h-full ${item.res.isTrapped ? 'bg-amber-500' : (item.active ? 'bg-blue-600' : 'bg-sky-500')} rounded-full" style="width:${pct}%"></div>
               </div>
-              <div class="grid grid-cols-3 gap-2 text-xs font-mono bg-slate-50 border border-slate-100 rounded-lg p-2 mb-2">
-                <div><span class="block text-[10px] text-slate-400">h̄ (W/m²K)</span><strong>${item.res.h.toFixed(2)}</strong></div>
-                <div><span class="block text-[10px] text-slate-400">Q̇ / m (W/m)</span><strong>${item.res.Q.toFixed(1)}</strong></div>
-                <div><span class="block text-[10px] text-slate-400">Nisbah h̄</span><strong class="text-indigo-700">${mult}×</strong></div>
+              <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono bg-slate-50 border border-slate-100 rounded-lg p-2 mb-2">
+                <div><span class="block text-[9.5px] text-slate-400">h̄ (W/m²K)</span><strong>${item.res.h.toFixed(1)}</strong></div>
+                <div><span class="block text-[9.5px] text-slate-400">Q̇ / m</span><strong>${item.res.Q.toFixed(0)} W</strong></div>
+                <div><span class="block text-[9.5px] text-slate-400">Nisbah</span><strong class="text-indigo-700">${mult}×</strong></div>
               </div>
-              <p class="text-xs text-slate-600 leading-relaxed">${item.context}</p>
+              <p class="text-[11px] text-slate-600 leading-relaxed">${item.context}</p>
             </div>
             <button data-select-geom="${item.key}" class="select-geom-btn self-start text-[11px] font-semibold text-blue-700 hover:underline">
-              Uji orientasi ini pada Simulasi →
+              Uji pada Simulasi →
             </button>
           </div>
         `;
       }).join('')}
     </div>
 
-    <!-- Perbandingan Salah vs Betul (Membina Intuisi Jurutera) -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
       <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs leading-relaxed">
         <h3 class="font-bold text-amber-900 mb-1">❌ Salah Faham Lazim Pelajar</h3>
-        <p class="text-amber-950">"Plat mendatar sentiasa mempunyai pekali h̄ yang sama asalkan luas dan suhu ΔT sama." — <strong>Salah!</strong> Arah graviti menentukan sama ada bendalir panas/sejuk boleh bergerak bebas atau terperangkap oleh jasad pepejal itu sendiri.</p>
+        <p class="text-amber-950">"Formula plat senget g·cos(θ) boleh digunakan sehingga θ = 85°." — <strong>Salah!</strong> Apabila θ > 60°, komponen g·sin(θ) menjadi dominan dan aliran bertukar kepada kelakuan plat mendatar (kepulan 3D atau stratifikasi).</p>
       </div>
       <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs leading-relaxed">
         <h3 class="font-bold text-emerald-900 mb-1">✅ Prinsip Reka Bentuk Jurutera</h3>
-        <p class="text-emerald-950">Untuk <strong>menyejukkan komponen panas</strong> (T<sub>s</sub> > T<sub>∞</sub>), halakan permukaan ke <strong>atas</strong> atau <strong>menegak</strong> (elakkan menghadap bawah). Untuk <strong>penyejuk udara bilik</strong> (T<sub>s</sub> < T<sub>∞</sub>), pasang di bahagian <strong>atas</strong> supaya udara sejuk jatuh bebas.</p>
+        <p class="text-emerald-950">Mencondongkan plat panas dari mendatar bawah ke sudut <strong>30°–45°</strong> sudah cukup untuk memecahkan zon haba terperangkap dan meningkatkan penyejukan semula jadi secara drastik.</p>
       </div>
     </div>
   `;
@@ -261,21 +260,27 @@ function renderCompareTab(params) {
 }
 
 function update() {
+  const geom = els.geometry.value;
+  const isInclined = geom === 'inclined_up' || geom === 'inclined_down';
+  els.tiltControlBox.classList.toggle('hidden', !isInclined);
+
   const params = {
-    geometry: els.geometry.value,
+    geometry: geom,
     fluid: els.fluid.value,
     Ts: Number(els.sliderTs.value),
     Tinf: Number(els.sliderTinf.value),
-    L: Number(els.sliderL.value)
+    L: Number(els.sliderL.value),
+    tilt: Number(els.sliderTilt.value)
   };
 
   els.valTs.textContent = `${params.Ts} °C`;
   els.valTinf.textContent = `${params.Tinf} °C`;
   els.valL.textContent = `${params.L.toFixed(2)} m`;
+  els.valTilt.textContent = `${params.tilt}°`;
 
   const res = calculateNaturalConvection(params);
 
-  els.activeContextPill.textContent = `${GEOM_META[params.geometry].short} | ${res.props.name} | Ts=${params.Ts}°C, T∞=${params.Tinf}°C, L=${params.L.toFixed(2)}m`;
+  els.activeContextPill.textContent = `${GEOM_META[params.geometry].short}${isInclined ? ` (${params.tilt}°)` : ''} | ${res.props.name} | Ts=${params.Ts}°C, T∞=${params.Tinf}°C, L=${params.L.toFixed(2)}m`;
   els.metricTf.textContent = `T_f = ${res.Tf.toFixed(1)} °C`;
   els.mGr.textContent = formatSci(res.Gr);
   els.mPr.textContent = res.props.Pr.toFixed(2);
@@ -327,8 +332,7 @@ function flipTemperatures() {
   update();
 }
 
-// Pendengar Acara
-['geometry', 'fluid', 'sliderTs', 'sliderTinf', 'sliderL'].forEach(id => {
+['geometry', 'fluid', 'sliderTs', 'sliderTinf', 'sliderL', 'sliderTilt'].forEach(id => {
   els[id].addEventListener('input', () => {
     activePreset = null;
     update();
@@ -348,6 +352,7 @@ document.querySelectorAll('.preset-btn').forEach(btn => {
     els.sliderTs.value = p.Ts;
     els.sliderTinf.value = p.Tinf;
     els.sliderL.value = p.L;
+    els.sliderTilt.value = p.tilt;
     update();
   });
 });

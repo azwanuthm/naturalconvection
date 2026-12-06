@@ -57,7 +57,6 @@ export class ConvectionSim {
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    // Prob Pengukur Interaktif (Mouse Hover)
     this.canvas.addEventListener('mousemove', (e) => {
       const rect = this.canvas.getBoundingClientRect();
       this.pointer.active = true;
@@ -75,6 +74,23 @@ export class ConvectionSim {
       this.canvas.width = rect.width;
       this.canvas.height = rect.height;
     }
+  }
+
+  // Transformasi koordinat plat senget (pusat di tengah kanvas)
+  getInclinedFrame(W, H, tiltDeg, isUp) {
+    const cx = W * 0.48;
+    const cy = H * 0.54;
+    const halfLen = Math.min(W, H) * 0.34;
+    const rad = (tiltDeg * Math.PI) / 180;
+    // Plat condong ke kanan atas: vektor tangen ke atas sepanjang plat = (sin θ, -cos θ)
+    const tx = Math.sin(rad);
+    const ty = -Math.cos(rad);
+    // Vektor normal permukaan aktif:
+    // Hadap Atas (kiri-atas): (-cos θ, -sin θ)
+    // Hadap Bawah (kanan-bawah): (cos θ, sin θ)
+    const nx = isUp ? -Math.cos(rad) : Math.cos(rad);
+    const ny = isUp ? -Math.sin(rad) : Math.sin(rad);
+    return { cx, cy, halfLen, tx, ty, nx, ny, rad };
   }
 
   spawnParticle(geom) {
@@ -102,26 +118,41 @@ export class ConvectionSim {
     }
   }
 
-  // Kira bacaan Prob Pengukur Maya (Suhu, Halaju, dan Zon Fizikal) pada koordinat (mx, my)
   sampleField(mx, my, W, H) {
     const { params, results } = this;
-    const nx = mx / W;
-    const ny = my / H;
+    const nx = mx / W, ny = my / H;
     const isHot = results.dT > 0;
     const isZero = Math.abs(results.dT) < 0.1;
 
-    let tempFrac = 0;
-    let velFrac = 0;
+    let tempFrac = 0, velFrac = 0;
     let zone = 'Bendalir Ambien (Pegun)';
 
-    if (params.geometry === 'vertical') {
+    if (params.geometry === 'inclined_up' || params.geometry === 'inclined_down') {
+      const isUp = params.geometry === 'inclined_up';
+      const f = this.getInclinedFrame(W, H, params.tilt, isUp);
+      const dx = mx - f.cx, dy = my - f.cy;
+      const s = dx * f.tx + dy * f.ty; // Kedudukan sepanjang plat (-halfLen .. +halfLen)
+      const n = dx * f.nx + dy * f.ny; // Jarak serenjang dari permukaan aktif
+
+      if (Math.abs(s) <= f.halfLen && Math.abs(n) <= 8) {
+        return { temp: params.Ts, vel: 0, zone: 'Permukaan Plat Senget (u = 0)' };
+      }
+      if (Math.abs(s) <= f.halfLen && n < -8) {
+        return { temp: params.Tinf, vel: 0, zone: 'Bahagian Belakang Plat (Penebat)' };
+      }
+      const progress = isHot ? (s + f.halfLen) / (2 * f.halfLen) : (f.halfLen - s) / (2 * f.halfLen);
+      const blPx = 18 + Math.max(0, Math.min(1, progress)) * (W * 0.15);
+      if (Math.abs(s) <= f.halfLen && n > 8 && n < blPx && !isZero) {
+        const eta = (n - 8) / (blPx - 8);
+        const etaT = Math.min(1, eta / Math.max(0.18, results.blRatio));
+        tempFrac = Math.pow(1 - etaT, results.isTurbulent ? 3 : 2);
+        velFrac = (eta * Math.pow(1 - eta, 2)) / 0.148;
+        zone = results.isSeparating && progress > 0.55 ? 'Zon Pemisahan Lapisan Sempadan' : 'Lapisan Sempadan Selari Plat';
+      }
+    } else if (params.geometry === 'vertical') {
       const px = 0.25;
-      if (nx < px - 0.015) {
-        return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat (Belakang Plat)' };
-      }
-      if (nx >= px - 0.015 && nx <= px + 0.008 && ny >= 0.14 && ny <= 0.86) {
-        return { temp: params.Ts, vel: 0, zone: 'Permukaan Pepejal (u = 0)' };
-      }
+      if (nx < px - 0.015) return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat (Belakang Plat)' };
+      if (nx >= px - 0.015 && nx <= px + 0.008 && ny >= 0.14 && ny <= 0.86) return { temp: params.Ts, vel: 0, zone: 'Permukaan Pepejal (u = 0)' };
       const dist = nx - 0.255;
       const inY = ny >= 0.14 && ny <= 0.86;
       const progress = isHot ? (0.86 - ny) / 0.72 : (ny - 0.14) / 0.72;
@@ -136,13 +167,10 @@ export class ConvectionSim {
     } else if (params.geometry === 'cylinder') {
       const cx = 0.48, cy = 0.56;
       const aspect = W / H;
-      const dx = (nx - cx) * aspect;
-      const dy = ny - cy;
+      const dx = (nx - cx) * aspect, dy = ny - cy;
       const rNorm = 0.105 * Math.min(1, aspect);
       const dist = Math.hypot(dx, dy);
-      if (dist <= rNorm) {
-        return { temp: params.Ts, vel: 0, zone: 'Pepejal Silinder (T_s)' };
-      }
+      if (dist <= rNorm) return { temp: params.Ts, vel: 0, zone: 'Pepejal Silinder (T_s)' };
       const dr = dist - rNorm;
       const inPlume = Math.abs(nx - cx) < 0.12 && (isHot ? ny < cy : ny > cy);
       if (dr < 0.12 && !isZero) {
@@ -158,12 +186,8 @@ export class ConvectionSim {
     } else if (params.geometry === 'horiz_up') {
       const py = 0.68;
       const overPlate = nx >= 0.20 && nx <= 0.76;
-      if (overPlate && Math.abs(ny - py) < 0.015) {
-        return { temp: params.Ts, vel: 0, zone: 'Permukaan Plat Mendatar' };
-      }
-      if (overPlate && ny > py + 0.015) {
-        return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat Bawah Plat' };
-      }
+      if (overPlate && Math.abs(ny - py) < 0.015) return { temp: params.Ts, vel: 0, zone: 'Permukaan Plat Mendatar' };
+      if (overPlate && ny > py + 0.015) return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat Bawah Plat' };
       if (ny < py && !isZero) {
         const distY = py - ny;
         if (results.isTrapped) {
@@ -188,12 +212,8 @@ export class ConvectionSim {
     } else if (params.geometry === 'horiz_down') {
       const py = 0.34;
       const underPlate = nx >= 0.20 && nx <= 0.76;
-      if (underPlate && Math.abs(ny - py) < 0.015) {
-        return { temp: params.Ts, vel: 0, zone: 'Permukaan Plat Mendatar' };
-      }
-      if (underPlate && ny < py - 0.015) {
-        return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat Atas Plat' };
-      }
+      if (underPlate && Math.abs(ny - py) < 0.015) return { temp: params.Ts, vel: 0, zone: 'Permukaan Plat Mendatar' };
+      if (underPlate && ny < py - 0.015) return { temp: params.Tinf, vel: 0, zone: 'Zon Penebat Atas Plat' };
       if (ny > py && !isZero) {
         const distY = ny - py;
         if (results.isTrapped) {
@@ -225,12 +245,11 @@ export class ConvectionSim {
 
     const W = canvas.width;
     const H = canvas.height;
+    const isInclined = params.geometry === 'inclined_up' || params.geometry === 'inclined_down';
 
-    // 1. Latar Belakang Cerah Dinamik ikut T_inf
     ctx.fillStyle = ambientBgColor(params.Tinf);
     ctx.fillRect(0, 0, W, H);
 
-    // Grid halus kejuruteraan
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
     ctx.lineWidth = 1;
     const step = 36;
@@ -251,10 +270,78 @@ export class ConvectionSim {
 
     // 2. Lukis Geometri, Kontur Haba & Garisan Keratan (A-A')
     ctx.save();
-    if (params.geometry === 'vertical') {
+    if (isInclined) {
+      const isUp = params.geometry === 'inclined_up';
+      const f = this.getInclinedFrame(W, H, params.tilt, isUp);
+
+      // Garis rujukan menegak + lengkok sudut θ
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(f.cx, f.cy - f.halfLen * 0.85);
+      ctx.lineTo(f.cx, f.cy + f.halfLen * 0.85);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = '#4f46e5';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(f.cx, f.cy, 38, -Math.PI / 2, -Math.PI / 2 + f.rad);
+      ctx.stroke();
+      ctx.fillStyle = '#4f46e5';
+      ctx.font = 'bold 10px monospace';
+      ctx.fillText(`θ=${params.tilt}°`, f.cx + 12, f.cy - 44);
+
+      // Lukis kontur & plat dalam koordinat terputar
+      ctx.save();
+      ctx.translate(f.cx, f.cy);
+      ctx.rotate(f.rad);
+
+      const nSign = isUp ? -1 : 1; // Dalam koordinat terputar: -x ialah Hadap Atas, +x ialah Hadap Bawah
+      const glowW = W * 0.16;
+      if (!isZero) {
+        const grad = ctx.createLinearGradient(nSign * 6, 0, nSign * (6 + glowW), 0);
+        grad.addColorStop(0, glowColor);
+        grad.addColorStop(1, glowZero);
+        ctx.fillStyle = grad;
+        ctx.fillRect(nSign > 0 ? 6 : -(6 + glowW), -f.halfLen, glowW, f.halfLen * 2);
+      }
+
+      // Garisan lapisan sempadan selari plat
+      if (this.showBL && !isZero) {
+        ctx.strokeStyle = '#d97706';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const startY = isHot ? f.halfLen : -f.halfLen;
+        const endY = isHot ? -f.halfLen : f.halfLen;
+        ctx.moveTo(nSign * 8, startY);
+        ctx.quadraticCurveTo(nSign * (glowW * 0.45), 0, nSign * (glowW * 0.92), endY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Bahagian penebat di belakang plat
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.fillRect(nSign > 0 ? -12 : 6, -f.halfLen, 6, f.halfLen * 2);
+
+      // Plat pepejal aktif
+      ctx.fillStyle = surfColor;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-6, -f.halfLen, 12, f.halfLen * 2);
+      ctx.strokeRect(-6, -f.halfLen, 12, f.halfLen * 2);
+      ctx.restore();
+
+      // Garisan Keratan A-A' serenjang di tengah plat
+      if (this.showBL) {
+        const ax = f.cx + f.nx * 8, ay = f.cy + f.ny * 8;
+        const bx = f.cx + f.nx * (W * 0.15), by = f.cy + f.ny * (W * 0.15);
+        this.drawSectionLine(ax, ay, bx, by, 'A', "A'");
+      }
+    } else if (params.geometry === 'vertical') {
       const px = W * 0.25;
       const py1 = H * 0.14, py2 = H * 0.86;
-
       ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
       ctx.fillRect(0, 0, px - 10, H);
 
@@ -279,7 +366,6 @@ export class ConvectionSim {
           ctx.stroke();
           ctx.setLineDash([]);
         }
-        // Garisan Keratan A-A'
         this.drawSectionLine(px + 4, H * 0.50, px + W * 0.20, H * 0.50, 'A', "A'");
       }
 
@@ -291,39 +377,26 @@ export class ConvectionSim {
     } else if (params.geometry === 'cylinder') {
       const cx = W * 0.48, cy = H * 0.56;
       const r = Math.min(W, H) * 0.105;
-
       if (!isZero) {
         const grad = ctx.createRadialGradient(cx, cy, r, cx, cy, r * 2.5);
         grad.addColorStop(0, glowColor);
         grad.addColorStop(1, glowZero);
         ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * 2.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, r * 2.5, 0, Math.PI * 2); ctx.fill();
       }
-
       if (this.showBL) {
-        // Penanda Sudut θ = 0°, 90°, 180° & Keratan Radial A-A'
-        ctx.fillStyle = '#4f46e5';
-        ctx.font = 'bold 10px monospace';
-        ctx.textAlign = 'center';
+        ctx.fillStyle = '#4f46e5'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
         ctx.fillText('θ = 180° (Atas)', cx, cy - r - 10);
         ctx.fillText('θ = 0° (Bawah)', cx, cy + r + 16);
         this.drawSectionLine(cx + r, cy, cx + r + W * 0.15, cy, 'A (90°)', "A'");
       }
-
       ctx.fillStyle = surfColor;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)'; ctx.lineWidth = 2; ctx.stroke();
     } else {
       const isUp = params.geometry === 'horiz_up';
       const py = isUp ? H * 0.68 : H * 0.34;
       const px1 = W * 0.20, px2 = W * 0.76;
-
       ctx.fillStyle = 'rgba(203, 213, 225, 0.40)';
       if (isUp) ctx.fillRect(px1, py + 6, px2 - px1, H - py);
       else ctx.fillRect(px1, 0, px2 - px1, py - 6);
@@ -336,37 +409,75 @@ export class ConvectionSim {
         ctx.fillStyle = grad;
         ctx.fillRect(px1, dir < 0 ? py - H * 0.22 : py, px2 - px1, H * 0.22);
       }
-
       if (this.showBL) {
-        if (isUp) {
-          this.drawSectionLine(px1, py - H * 0.18, px2, py - H * 0.18, 'A (-L/2)', "A' (+L/2)");
-        } else {
+        if (isUp) this.drawSectionLine(px1, py - H * 0.18, px2, py - H * 0.18, 'A (-L/2)', "A' (+L/2)");
+        else {
           this.drawSectionLine(px1, py + H * 0.10, px2, py + H * 0.10, 'A', "A'");
           this.drawSectionLine(W * 0.48, py + 6, W * 0.48, py + H * 0.28, 'B', "B'");
         }
       }
-
       ctx.fillStyle = surfColor;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)'; ctx.lineWidth = 1.5;
       ctx.fillRect(px1, py - 6, px2 - px1, 12);
       ctx.strokeRect(px1, py - 6, px2 - px1, 12);
     }
     ctx.restore();
 
-    // 3. Kemas Kini & Lukis Zarah dengan Ekor Halaju Terhad
+    // 3. Kemas Kini & Lukis Zarah
     const dirY = isHot ? -1 : 1;
+    const incFrame = isInclined ? this.getInclinedFrame(W, H, params.tilt, params.geometry === 'inclined_up') : null;
+
     for (const p of this.particles) {
       if (!this.isPaused) {
         let vx = 0, vy = 0;
 
         if (!isZero) {
-          if (params.geometry === 'vertical') {
+          if (isInclined) {
+            const f = incFrame;
+            const px = p.x * W, py = p.y * H;
+            const dx = px - f.cx, dy = py - f.cy;
+            const s = dx * f.tx + dy * f.ty;
+            const n = dx * f.nx + dy * f.ny;
+            const inPlate = Math.abs(s) <= f.halfLen * 1.05;
+            const progress = isHot ? (s + f.halfLen) / (2 * f.halfLen) : (f.halfLen - s) / (2 * f.halfLen);
+            const blPx = 22 + Math.max(0, Math.min(1, progress)) * (W * 0.15);
+
+            if (inPlate && n > 6 && n < blPx) {
+              const eta = (n - 6) / (blPx - 6);
+              const uProfile = (eta * Math.pow(1 - eta, 2)) / 0.148;
+              const speedPx = (0.7 + uProfile * 3.2 * speedFactor) * (isHot ? 1 : -1);
+              // Halaju selari plat
+              let vpx = f.tx * speedPx;
+              let vpy = f.ty * speedPx;
+              // Kesan pemisahan lapisan sempadan jika sudut besar & menarik keluar
+              if (results.isSeparating && progress > 0.45) {
+                vpy += (isHot ? -1 : 1) * 0.9 * progress;
+              }
+              if (turb && progress > 0.55) {
+                vpx += f.nx * Math.sin(this.time * 4 + s * 0.08) * 1.1;
+              }
+              vx = vpx / W;
+              vy = vpy / H;
+              p.tempFrac += (1 - eta - p.tempFrac) * 0.12;
+            } else {
+              // Sedutan ambien perlahan ke arah permukaan aktif
+              const pull = (inPlate && n > 0) ? -0.25 * speedFactor : 0;
+              vx = (f.nx * pull) / W;
+              vy = (f.ny * pull + dirY * 0.12) / H;
+              p.tempFrac *= 0.95;
+            }
+
+            // Halangan pepejal plat senget
+            if (Math.abs(s) <= f.halfLen && Math.abs(n) < 10) {
+              const pushN = n >= 0 ? 11 : -11;
+              p.x = (f.cx + f.tx * s + f.nx * pushN) / W;
+              p.y = (f.cy + f.ty * s + f.ny * pushN) / H;
+            }
+          } else if (params.geometry === 'vertical') {
             const dist = p.x - 0.255;
             const inY = p.y >= 0.14 && p.y <= 0.86;
             const progress = isHot ? (0.86 - p.y) / 0.72 : (p.y - 0.14) / 0.72;
             const blWidth = 0.04 + Math.max(0, Math.min(1, progress)) * 0.14;
-
             if (inY && dist > 0 && dist < blWidth) {
               const eta = dist / blWidth;
               const uProfile = (eta * Math.pow(1 - eta, 2)) / 0.148;
@@ -383,14 +494,11 @@ export class ConvectionSim {
           } else if (params.geometry === 'cylinder') {
             const cx = 0.48, cy = 0.56;
             const aspect = W / H;
-            const dx = (p.x - cx) * aspect;
-            const dy = p.y - cy;
+            const dx = (p.x - cx) * aspect, dy = p.y - cy;
             const rNorm = 0.105 * Math.min(1, aspect);
             const dist = Math.hypot(dx, dy);
-
             if (dist < rNorm + 0.09) p.tempFrac += (1 - p.tempFrac) * 0.15;
             else p.tempFrac *= 0.96;
-
             const inPlume = Math.abs(p.x - cx) < 0.10 && (isHot ? p.y < cy : p.y > cy);
             if (inPlume) {
               vy = dirY * (0.0018 + p.tempFrac * 0.0045 * speedFactor);
@@ -399,7 +507,6 @@ export class ConvectionSim {
               vy = dirY * (0.0005 + p.tempFrac * 0.002 * speedFactor);
               vx = (cx - p.x) * 0.0018;
             }
-
             const minR = rNorm + 0.016;
             if (dist < minR && dist > 0.0001) {
               const nx = dx / dist, ny = dy / dist;
@@ -412,10 +519,8 @@ export class ConvectionSim {
             const py = 0.68;
             const overPlate = p.x >= 0.20 && p.x <= 0.76;
             const distY = py - p.y;
-
             if (overPlate && distY > 0 && distY < 0.09) p.tempFrac += (1 - p.tempFrac) * 0.14;
             else p.tempFrac *= 0.96;
-
             if (!results.isTrapped) {
               if (distY > 0 && distY < 0.13 && overPlate) {
                 vx = (0.48 - p.x) * 0.013 * speedFactor;
@@ -436,10 +541,8 @@ export class ConvectionSim {
             const py = 0.34;
             const underPlate = p.x >= 0.20 && p.x <= 0.76;
             const distY = p.y - py;
-
             if (underPlate && distY > 0 && distY < 0.09) p.tempFrac += (1 - p.tempFrac) * 0.14;
             else p.tempFrac *= 0.96;
-
             if (results.isTrapped) {
               if (underPlate && distY > 0 && distY < 0.14) {
                 vy = -0.00025;
@@ -459,14 +562,15 @@ export class ConvectionSim {
           }
         }
 
-        p.vx = vx;
-        p.vy = vy;
-        p.x += vx;
-        p.y += vy;
+        p.vx = vx; p.vy = vy;
+        p.x += vx; p.y += vy;
 
         if (p.y < 0.02 || p.y > 0.98 || p.x < 0.02 || p.x > 0.93) {
           const fresh = this.spawnParticle(params.geometry);
-          if (params.geometry === 'vertical') {
+          if (isInclined) {
+            fresh.x = 0.10 + Math.random() * 0.76;
+            fresh.y = isHot ? (0.45 + Math.random() * 0.50) : (0.05 + Math.random() * 0.50);
+          } else if (params.geometry === 'vertical') {
             fresh.x = 0.32 + Math.random() * 0.58;
             fresh.y = isHot ? (0.45 + Math.random() * 0.50) : (0.05 + Math.random() * 0.50);
           } else if (params.geometry === 'horiz_up') {
@@ -485,61 +589,32 @@ export class ConvectionSim {
 
       const localT = params.Tinf + p.tempFrac * (params.Ts - params.Tinf);
       const pRGB = tempToRGB(localT);
-      const alpha = 0.45 + p.tempFrac * 0.55;
-      const pColor = `rgba(${pRGB.r}, ${pRGB.g}, ${pRGB.b}, ${alpha})`;
+      const pColor = `rgba(${pRGB.r}, ${pRGB.g}, ${pRGB.b}, ${0.45 + p.tempFrac * 0.55})`;
+      const px = p.x * W, py = p.y * H;
 
-      const px = p.x * W;
-      const py = p.y * H;
-
-      let dxPx = p.vx * W * 10;
-      let dyPx = p.vy * H * 10;
+      let dxPx = p.vx * W * 10, dyPx = p.vy * H * 10;
       const len = Math.hypot(dxPx, dyPx);
       if (len > 18) { dxPx = (dxPx / len) * 18; dyPx = (dyPx / len) * 18; }
 
-      ctx.strokeStyle = pColor;
-      ctx.lineWidth = 2.1;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(px - dxPx, py - dyPx);
-      ctx.lineTo(px, py);
-      ctx.stroke();
-
+      ctx.strokeStyle = pColor; ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(px - dxPx, py - dyPx); ctx.lineTo(px, py); ctx.stroke();
       ctx.fillStyle = pColor;
-      ctx.beginPath();
-      ctx.arc(px, py, 2.0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 2.0, 0, Math.PI * 2); ctx.fill();
     }
 
-    // 4. Bar Skala Suhu & Vektor Daya
     this.drawColorBar(W, H, params);
-    this.drawForceVectors(W, H, isHot, isZero);
-
-    // 5. Floating Cards
-    if (this.showCallouts) {
-      this.drawFloatingCards(W, H, params, results, isHot, isZero);
-    }
-
-    // 6. Prob Pengukur Interaktif (Virtual Thermocouple & Velocity Probe)
-    if (this.pointer.active) {
-      this.drawProbe(this.pointer.x, this.pointer.y, W, H);
-    }
+    this.drawForceVectors(W, H, isHot, isZero, isInclined, params.tilt, results.gEff);
+    if (this.showCallouts) this.drawFloatingCards(W, H, params, results, isHot, isZero);
+    if (this.pointer.active) this.drawProbe(this.pointer.x, this.pointer.y, W, H);
   }
 
   drawSectionLine(x1, y1, x2, y2, labelA, labelB) {
     const { ctx } = this;
     ctx.save();
-    ctx.strokeStyle = '#4f46e5';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 3]);
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    ctx.strokeStyle = '#4f46e5'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.setLineDash([]);
-
-    ctx.fillStyle = '#4f46e5';
-    ctx.font = 'bold 10px Inter, sans-serif';
-    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4f46e5'; ctx.font = 'bold 10px Inter, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(labelA, x1, y1 - 6);
     ctx.fillText(labelB, x2, y2 - 6);
     ctx.restore();
@@ -548,41 +623,28 @@ export class ConvectionSim {
   drawProbe(mx, my, W, H) {
     const { ctx } = this;
     const sample = this.sampleField(mx, my, W, H);
-
     ctx.save();
-    // Crosshair halus
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(mx, my, 6, 0, Math.PI * 2);
     ctx.moveTo(mx - 10, my); ctx.lineTo(mx + 10, my);
     ctx.moveTo(mx, my - 10); ctx.lineTo(mx, my + 10);
     ctx.stroke();
 
-    // Kotak bacaan prob
-    const boxW = 168, boxH = 52;
+    const boxW = 172, boxH = 52;
     const bx = mx + 14 + boxW > W - 40 ? mx - boxW - 14 : mx + 14;
     const by = my - boxH - 10 < 8 ? my + 14 : my - boxH - 10;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-    ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 7);
-    ctx.fill();
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(bx, by, boxW, boxH, 7); ctx.fill(); ctx.stroke();
 
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 9.5px Inter, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 9.5px Inter, sans-serif';
     ctx.fillText('PROB PENGUKUR MAYA', bx + 9, by + 6);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 11px ui-monospace, monospace';
+    ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 11px ui-monospace, monospace';
     ctx.fillText(`T = ${sample.temp.toFixed(1)}°C | V ≈ ${sample.vel.toFixed(2)} m/s`, bx + 9, by + 20);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '9.5px Inter, sans-serif';
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '9.5px Inter, sans-serif';
     ctx.fillText(sample.zone, bx + 9, by + 36);
     ctx.restore();
   }
@@ -591,7 +653,6 @@ export class ConvectionSim {
     const { ctx } = this;
     const barW = 10, barH = 140;
     const x = W - 26, y = H / 2 - barH / 2;
-
     const grad = ctx.createLinearGradient(0, y, 0, y + barH);
     grad.addColorStop(0.0, 'rgb(220, 38, 38)');
     grad.addColorStop(0.38, 'rgb(249, 115, 22)');
@@ -602,90 +663,88 @@ export class ConvectionSim {
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
     ctx.strokeStyle = 'rgba(148,163,184,0.4)';
-    ctx.beginPath();
-    ctx.roundRect(x - 16, y - 20, 38, barH + 40, 8);
-    ctx.fill();
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(x - 16, y - 20, 38, barH + 40, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = grad; ctx.fillRect(x, y, barW, barH);
+    ctx.strokeStyle = 'rgba(15,23,42,0.25)'; ctx.strokeRect(x, y, barW, barH);
 
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, barW, barH);
-    ctx.strokeStyle = 'rgba(15,23,42,0.25)';
-    ctx.strokeRect(x, y, barW, barH);
-
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 9px Inter, sans-serif';
-    ctx.textAlign = 'center';
+    ctx.fillStyle = '#334155'; ctx.font = 'bold 9px Inter, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('150°C', x + 3, y - 7);
     ctx.fillText('5°C', x + 3, y + barH + 13);
 
     const markY = (temp) => y + barH * (1 - (Math.max(5, Math.min(150, temp)) - 5) / 145);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(x - 4, markY(params.Ts) - 1.5, barW + 8, 3);
-    ctx.fillStyle = '#2563eb';
-    ctx.fillRect(x - 4, markY(params.Tinf) - 1.5, barW + 8, 3);
+    ctx.fillStyle = '#dc2626'; ctx.fillRect(x - 4, markY(params.Ts) - 1.5, barW + 8, 3);
+    ctx.fillStyle = '#2563eb'; ctx.fillRect(x - 4, markY(params.Tinf) - 1.5, barW + 8, 3);
     ctx.restore();
   }
 
-  drawForceVectors(W, H, isHot, isZero) {
+  drawForceVectors(W, H, isHot, isZero, isInclined, tilt, gEff) {
     const { ctx } = this;
-    const bx = 12, by = 12, bw = 112, bh = 54;
+    const bx = 12, by = 12;
+    const bw = isInclined ? 148 : 112;
+    const bh = isInclined ? 68 : 54;
+
     ctx.save();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 8);
-    ctx.fill();
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 8); ctx.fill(); ctx.stroke();
 
-    ctx.font = 'bold 9px Inter, sans-serif';
-    ctx.fillStyle = '#475569';
-    ctx.textAlign = 'left';
-    ctx.fillText('VEKTOR DAYA', bx + 8, by + 13);
+    ctx.font = 'bold 9px Inter, sans-serif'; ctx.fillStyle = '#475569'; ctx.textAlign = 'left';
+    ctx.fillText(isInclined ? 'VEKTOR GRAVITI & APUNGAN' : 'VEKTOR DAYA', bx + 8, by + 13);
 
-    this.drawMiniArrow(bx + 20, by + 20, bx + 20, by + 44, '#475569');
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 10px monospace';
-    ctx.fillText('g', bx + 27, by + 36);
+    this.drawMiniArrow(bx + 18, by + 20, bx + 18, by + 44, '#475569');
+    ctx.fillStyle = '#334155'; ctx.font = 'bold 10px monospace';
+    ctx.fillText('g', bx + 25, by + 36);
 
     if (isZero) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText('Fb = 0', bx + 54, by + 36);
+      ctx.fillStyle = '#94a3b8'; ctx.fillText('Fb = 0', bx + 52, by + 36);
     } else if (isHot) {
-      this.drawMiniArrow(bx + 62, by + 44, bx + 62, by + 20, '#dc2626');
-      ctx.fillStyle = '#dc2626';
-      ctx.fillText('Fb ↑', bx + 70, by + 36);
+      this.drawMiniArrow(bx + 58, by + 44, bx + 58, by + 20, '#dc2626');
+      ctx.fillStyle = '#dc2626'; ctx.fillText('Fb ↑', bx + 66, by + 36);
     } else {
-      this.drawMiniArrow(bx + 62, by + 20, bx + 62, by + 44, '#2563eb');
-      ctx.fillStyle = '#2563eb';
-      ctx.fillText('Fb ↓', bx + 70, by + 36);
+      this.drawMiniArrow(bx + 58, by + 20, bx + 58, by + 44, '#2563eb');
+      ctx.fillStyle = '#2563eb'; ctx.fillText('Fb ↓', bx + 66, by + 36);
+    }
+
+    if (isInclined) {
+      ctx.fillStyle = '#4f46e5'; ctx.font = 'bold 9.5px monospace';
+      ctx.fillText(`g·cos(${tilt}°) = ${gEff.toFixed(2)} m/s²`, bx + 8, by + 58);
     }
     ctx.restore();
   }
 
   drawMiniArrow(x1, y1, x2, y2, color) {
     const { ctx } = this;
-    const head = 5;
-    const angle = Math.atan2(y2 - y1, x2 - x1);
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    const head = 5, angle = Math.atan2(y2 - y1, x2 - x1);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x2, y2);
     ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
     ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
+    ctx.closePath(); ctx.fill();
   }
 
   drawFloatingCards(W, H, params, res, isHot, isZero) {
     const raText = res.Ra === 0 ? '0' : res.Ra.toExponential(1);
-    const accent = isZero ? '#64748b' : (res.isTrapped ? '#d97706' : (res.isTurbulent ? '#e11d48' : '#0284c7'));
+    const accent = isZero ? '#64748b' : (res.outOfRange || res.isTrapped || res.isSeparating ? '#d97706' : (res.isTurbulent ? '#e11d48' : '#0284c7'));
 
-    if (params.geometry === 'vertical') {
+    if (params.geometry === 'inclined_up' || params.geometry === 'inclined_down') {
+      const isUp = params.geometry === 'inclined_up';
+      this.drawCard(
+        W * 0.72, H * 0.16, W * 0.55, H * 0.34,
+        res.outOfRange ? 'AMARAN HAD SAH (θ > 60°)' : (res.isSeparating ? 'PEMISAHAN LAPISAN SEMPADAN' : 'ALIRAN SELARI PLAT SENGET'),
+        `g_eff = ${res.gEff.toFixed(2)} | Ra = ${raText}`,
+        isUp ? `Hadap Atas (θ=${params.tilt}°) • Nū = ${res.Nu.toFixed(1)}` : `Hadap Bawah (θ=${params.tilt}°) • Nū = ${res.Nu.toFixed(1)}`,
+        accent
+      );
+      this.drawCard(
+        W * 0.25, H * 0.85, W * 0.45, H * 0.62,
+        'KADAR PEMINDAHAN HABA',
+        `h̄ = ${res.h.toFixed(1)} W/m²K | Q̇ = ${res.Q.toFixed(1)} W/m`,
+        isHot ? 'Bendalir panas memecut naik selari plat' : 'Bendalir sejuk memecut turun selari plat',
+        '#d97706'
+      );
+    } else if (params.geometry === 'vertical') {
       this.drawCard(
         W * 0.64, H * 0.16, W * 0.34, H * 0.28,
         isZero ? 'TIADA ALIRAN' : (res.isTurbulent ? 'ZON PERALIHAN TURBULEN' : 'PUNCAK APUNGAN (LAMINAR)'),
@@ -750,54 +809,31 @@ export class ConvectionSim {
 
   drawCard(cx, cy, tx, ty, title, metric, subtitle, accentColor) {
     const { ctx, canvas } = this;
-    const cardW = 212, cardH = 56;
+    const cardW = 216, cardH = 56;
     const x = Math.max(12, Math.min(canvas.width - cardW - 46, cx - cardW / 2));
     const y = Math.max(12, Math.min(canvas.height - cardH - 12, cy - cardH / 2));
 
     ctx.save();
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.moveTo(x + cardW / 2, y + cardH / 2);
-    ctx.lineTo(tx, ty);
-    ctx.stroke();
+    ctx.strokeStyle = accentColor; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x + cardW / 2, y + cardH / 2); ctx.lineTo(tx, ty); ctx.stroke();
     ctx.setLineDash([]);
+    ctx.fillStyle = accentColor; ctx.beginPath(); ctx.arc(tx, ty, 3.8, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = accentColor;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 3.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.12)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.12)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(x, y, cardW, cardH, 8);
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.stroke();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x, y, cardW, cardH, 8); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.stroke();
 
     ctx.fillStyle = accentColor;
-    ctx.beginPath();
-    ctx.roundRect(x, y, 4, cardH, [8, 0, 0, 8]);
-    ctx.fill();
+    ctx.beginPath(); ctx.roundRect(x, y, 4, cardH, [8, 0, 0, 8]); ctx.fill();
 
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = accentColor;
-    ctx.font = 'bold 9.5px Inter, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = accentColor; ctx.font = 'bold 9.5px Inter, sans-serif';
     ctx.fillText(title, x + 12, y + 7);
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(metric, x + 12, y + 21);
-
-    ctx.fillStyle = '#475569';
-    ctx.font = '10px Inter, sans-serif';
+    ctx.fillStyle = '#475569'; ctx.font = '10px Inter, sans-serif';
     ctx.fillText(subtitle, x + 12, y + 38);
     ctx.restore();
   }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Studio Olakan Semula Jadi v4 — P&P Pemindahan Haba</title>
+  <title>Studio Olakan Semula Jadi v5 — P&P Pemindahan Haba</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
@@ -19,7 +19,7 @@
           <span class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-700 rounded">P&P Terma & Bendalir</span>
           <h1 class="text-base md:text-lg font-bold text-slate-900">Studio Olakan Semula Jadi (Natural Convection)</h1>
         </div>
-        <p class="text-xs text-slate-500">Visualisasi fizik tepat, prob pengukur maya, graf adaptif & pengiraan langkah demi langkah</p>
+        <p class="text-xs text-slate-500">Visualisasi fizik tepat, plat senget (g·cos θ), prob maya, graf adaptif & pengiraan langkah demi langkah</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button id="btnPause" class="text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded-lg hover:bg-amber-200 transition">
@@ -52,30 +52,34 @@
           3. Bandingkan Orientasi & Konteks P&P
         </button>
       </div>
-      <div id="activeContextPill" class="text-[11px] font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-        <!-- Ringkasan parameter aktif -->
-      </div>
+      <div id="activeContextPill" class="text-[11px] font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg"></div>
     </nav>
 
     <!-- TAB 1: SIMULASI & VISUALISASI (3-ZON) -->
     <main id="tab-sim" class="grid grid-cols-1 lg:grid-cols-12 gap-3">
       
       <!-- ZON KIRI: Pratetap, Geometri & Parameter -->
-      <section class="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3.5">
+      <section class="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
         <div>
-          <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center justify-between mb-1.5">
             <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">1. Pratetap Senario Nyata</h2>
             <span id="customBadge" class="hidden text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Tersuai</span>
           </div>
           <div class="grid grid-cols-2 gap-1.5" id="presetContainer">
             <button data-preset="heatsink" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
-              Heatsink CPU<span class="block text-[10px] opacity-80">Plat Menegak • Udara</span>
+              Heatsink CPU<span class="block text-[10px] opacity-80">Menegak • Udara</span>
+            </button>
+            <button data-preset="solar" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Panel Solar (30°)<span class="block text-[10px] opacity-80">Senget Atas • Udara</span>
             </button>
             <button data-preset="floor" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
               Pemanas Lantai<span class="block text-[10px] opacity-80">Mendatar Atas • Udara</span>
             </button>
             <button data-preset="ceiling" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
               Siling Panas<span class="block text-[10px] opacity-80">Mendatar Bawah • Udara</span>
+            </button>
+            <button data-preset="roof" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
+              Bawah Bumbung (45°)<span class="block text-[10px] opacity-80">Senget Bawah • Udara</span>
             </button>
             <button data-preset="pipe" class="preset-btn text-left text-xs p-2 rounded-lg border transition">
               Paip Air Panas<span class="block text-[10px] opacity-80">Silinder • Air</span>
@@ -85,17 +89,34 @@
 
         <hr class="border-slate-100" />
 
-        <div class="space-y-2.5">
+        <div class="space-y-2">
           <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">2. Geometri & Bendalir</h2>
           <div>
             <label class="block text-xs font-medium text-slate-700 mb-1">Orientasi Permukaan</label>
             <select id="geometry" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
               <option value="vertical">Plat Menegak (Vertical Plate)</option>
-              <option value="horiz_up">Plat Mendatar — Permukaan Menghadap Atas</option>
-              <option value="horiz_down">Plat Mendatar — Permukaan Menghadap Bawah</option>
+              <option value="inclined_up">Plat Senget — Permukaan Hadap Atas</option>
+              <option value="inclined_down">Plat Senget — Permukaan Hadap Bawah</option>
+              <option value="horiz_up">Plat Mendatar — Permukaan Hadap Atas</option>
+              <option value="horiz_down">Plat Mendatar — Permukaan Hadap Bawah</option>
               <option value="cylinder">Silinder Mendatar (Paip / Tiub)</option>
             </select>
           </div>
+
+          <!-- Gelangsar Sudut Kecondongan (Hanya muncul untuk Plat Senget) -->
+          <div id="tiltControlBox" class="hidden p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-semibold text-indigo-900">Sudut dari Menegak (θ)</span>
+              <span id="valTilt" class="font-bold font-mono text-indigo-700">30°</span>
+            </div>
+            <input type="range" id="sliderTilt" min="5" max="75" value="30" step="5" class="w-full" />
+            <div class="flex justify-between text-[10px] text-indigo-700/80 mt-0.5">
+              <span>5° (Hampir Menegak)</span>
+              <span>Had Sah ≤ 60°</span>
+              <span>75°</span>
+            </div>
+          </div>
+
           <div>
             <label class="block text-xs font-medium text-slate-700 mb-1">Jenis Bendalir</label>
             <select id="fluid" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
@@ -108,7 +129,7 @@
 
         <hr class="border-slate-100" />
 
-        <div class="space-y-3">
+        <div class="space-y-2.5">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">3. Parameter Operasi</h2>
             <button id="btnFlipTemp" title="Songsangkan suhu permukaan dan suhu ambien" class="text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 px-2 py-0.5 rounded-md transition">
@@ -151,7 +172,7 @@
           <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Visualisasi Aliran Apungan & Prob Maya (2D)</span>
           <span id="regimeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Laminar</span>
         </div>
-        <div class="relative w-full flex-1 min-h-[410px] lg:min-h-[515px] border border-slate-200 rounded-lg overflow-hidden cursor-crosshair">
+        <div class="relative w-full flex-1 min-h-[420px] lg:min-h-[530px] border border-slate-200 rounded-lg overflow-hidden cursor-crosshair">
           <canvas id="simCanvas" class="w-full h-full block"></canvas>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mt-2 px-1">
@@ -160,29 +181,26 @@
         </div>
       </section>
 
-      <!-- ZON KANAN: 2 Graf Adaptif Mengikut Geometri + Kad Metrik Gelap -->
+      <!-- ZON KANAN: 2 Graf Adaptif + Kad Metrik Gelap -->
       <section class="lg:col-span-3 flex flex-col gap-3">
-        <!-- Graf 1 (Adaptif) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
             <h3 id="chart1Title" class="text-xs font-bold text-slate-700">Profil Halaju u(y)</h3>
             <span id="chart1Meta" class="text-[10px] font-mono font-semibold text-blue-600">-</span>
           </div>
-          <canvas id="chart1" height="125" class="w-full"></canvas>
+          <canvas id="chart1" height="128" class="w-full"></canvas>
           <p id="chart1Caption" class="text-[10px] text-slate-500 mt-1 leading-tight"></p>
         </div>
 
-        <!-- Graf 2 (Adaptif) -->
         <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
           <div class="flex justify-between items-center mb-1">
             <h3 id="chart2Title" class="text-xs font-bold text-slate-700">Profil Suhu T(y)</h3>
             <span id="chart2Meta" class="text-[10px] font-mono font-semibold text-rose-600">-</span>
           </div>
-          <canvas id="chart2" height="125" class="w-full"></canvas>
+          <canvas id="chart2" height="128" class="w-full"></canvas>
           <p id="chart2Caption" class="text-[10px] text-slate-500 mt-1 leading-tight"></p>
         </div>
 
-        <!-- Kad Metrik Kejuruteraan (Gaya Gelap) -->
         <div class="bg-slate-900 text-slate-100 rounded-xl p-3.5 shadow-sm flex-1 flex flex-col justify-between">
           <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
             <span class="text-xs font-bold uppercase tracking-wider text-blue-400">Metrik Olakan Semula Jadi</span>
@@ -222,7 +240,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
           <div>
             <h2 class="text-sm md:text-base font-bold text-slate-900">Perbandingan Orientasi & Pembinaan Intuisi Reka Bentuk</h2>
-            <p class="text-xs text-slate-500">Mengapa orientasi permukaan yang sama boleh mengubah kadar penyejukan sehingga 3–4 kali ganda?</p>
+            <p class="text-xs text-slate-500">Bandingkan 6 konfigurasi termasuk Plat Senget (g·cos θ) pada parameter operasi yang sama.</p>
           </div>
           <div class="flex items-center gap-2">
             <button id="btnFlipTempCompare" class="text-xs font-semibold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 px-3 py-1.5 rounded-lg transition">
