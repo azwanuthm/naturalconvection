@@ -40,8 +40,8 @@ function ambientBgColor(Tinf) {
   return 'rgb(248, 250, 252)';
 }
 
-// Fungsi ketebalan lapisan sempadan mengikut fizik buku teks:
-// Laminar: delta(x) ~ x^(1/4) (tumbuh cepat dari pinggir depan x=0, kemudian melandai)
+// Fungsi ketebalan lapisan sempadan buku teks:
+// Laminar: delta(x) ~ x^(1/4)
 // Turbulen (Ra_L >= 1e9): transisi pada x_cr = (1e9 / Ra_L)^(1/3), kemudian mengembang lebih cepat
 function getBLThicknessFrac(progress, Ra, maxFrac) {
   const p = Math.max(0, Math.min(1, progress));
@@ -58,7 +58,6 @@ function getBLThicknessFrac(progress, Ra, maxFrac) {
     return baseAtCr + turbExtra;
   }
 
-  // Laminar tulen: delta ~ x^(1/4)
   return maxFrac * Math.pow(p, 0.25);
 }
 
@@ -75,7 +74,7 @@ export class ConvectionSim {
     this.time = 0;
     this.pointer = { active: false, x: 0, y: 0 };
 
-    this.initParticles(210);
+    this.initParticles(260);
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
@@ -110,28 +109,45 @@ export class ConvectionSim {
     return { cx, cy, halfLen, tx, ty, nx, ny, rad };
   }
 
-  spawnParticle(geom) {
+  spawnParticle(geom, isHot = true) {
     let x = Math.random();
     let y = Math.random();
-    if (geom === 'vertical') x = 0.27 + Math.random() * 0.65;
-    else if (geom === 'horiz_up') y = 0.05 + Math.random() * 0.60;
-    else if (geom === 'horiz_down') y = 0.36 + Math.random() * 0.60;
+    if (geom === 'vertical') {
+      if (Math.random() < 0.45) {
+        // Bekalkan aliran berterusan berhampiran pinggir depan & zon lapisan sempadan
+        x = 0.265 + Math.random() * 0.16;
+        y = isHot ? (0.62 + Math.random() * 0.28) : (0.10 + Math.random() * 0.28);
+      } else {
+        // Zon ambien kanan untuk sedutan masuk (entrainment)
+        x = 0.30 + Math.random() * 0.60;
+        y = 0.14 + Math.random() * 0.72;
+      }
+    } else if (geom === 'horiz_up') {
+      y = 0.05 + Math.random() * 0.60;
+    } else if (geom === 'horiz_down') {
+      y = 0.36 + Math.random() * 0.60;
+    } else if (geom === 'inclined_up' || geom === 'inclined_down') {
+      x = 0.12 + Math.random() * 0.74;
+      y = 0.12 + Math.random() * 0.76;
+    }
     return { x, y, vx: 0, vy: 0, tempFrac: 0 };
   }
 
   initParticles(count) {
-    this.particles = Array.from({ length: count }, () => this.spawnParticle('vertical'));
+    this.particles = Array.from({ length: count }, () => this.spawnParticle('vertical', true));
   }
 
   updateState(params, results, options) {
     const geomChanged = !this.params || this.params.geometry !== params.geometry;
+    const signChanged = this.results && (this.results.dT * results.dT < 0);
     this.params = params;
     this.results = results;
     this.showCallouts = options.showCallouts;
     this.showBL = options.showBL;
     this.isPaused = options.isPaused;
-    if (geomChanged) {
-      this.particles = Array.from({ length: 210 }, () => this.spawnParticle(params.geometry));
+    if (geomChanged || signChanged) {
+      const isHot = results.dT >= 0;
+      this.particles = Array.from({ length: 260 }, () => this.spawnParticle(params.geometry, isHot));
     }
   }
 
@@ -172,14 +188,25 @@ export class ConvectionSim {
       if (nx >= px - 0.015 && nx <= px + 0.008 && ny >= 0.14 && ny <= 0.86) return { temp: params.Ts, vel: 0, zone: 'Permukaan Pepejal (u = 0)' };
       const dist = nx - 0.255;
       const inY = ny >= 0.14 && ny <= 0.86;
-      const progress = isHot ? (0.86 - ny) / 0.72 : (ny - 0.14) / 0.72;
-      const blWidth = getBLThicknessFrac(progress, results.Ra, 0.20);
-      if (inY && dist > 0 && dist < blWidth && !isZero) {
-        const eta = dist / Math.max(0.005, blWidth);
-        const etaT = Math.min(1, eta / Math.max(0.18, results.blRatio));
-        tempFrac = Math.pow(1 - etaT, results.isTurbulent ? 3 : 2);
-        velFrac = (eta * Math.pow(1 - eta, 2)) / 0.148;
-        zone = eta < 0.2 ? 'Berhampiran Dinding (Geseran)' : 'Lapisan Sempadan Apungan';
+      const inWake = (isHot ? ny < 0.14 : ny > 0.86) && dist > 0 && dist < 0.24;
+      if (inY && dist > 0 && !isZero) {
+        const progress = isHot ? (0.86 - ny) / 0.72 : (ny - 0.14) / 0.72;
+        const blWidth = getBLThicknessFrac(progress, results.Ra, 0.20);
+        if (dist < blWidth) {
+          const eta = dist / Math.max(0.005, blWidth);
+          const etaT = Math.min(1, eta / Math.max(0.18, results.blRatio));
+          tempFrac = Math.pow(1 - etaT, results.isTurbulent ? 3 : 2);
+          velFrac = (eta * Math.pow(1 - eta, 2)) / 0.148;
+          zone = eta < 0.2 ? 'Berhampiran Dinding (Geseran)' : 'Lapisan Sempadan Apungan';
+        } else {
+          velFrac = 0.08;
+          zone = 'Zon Sedutan Ambien (Entrainment)';
+        }
+      } else if (inWake && !isZero) {
+        const eta = dist / 0.24;
+        tempFrac = Math.pow(1 - eta, 2) * 0.65;
+        velFrac = Math.sin(eta * Math.PI) * 0.85;
+        zone = isHot ? 'Kepulan Terma Menaik (Plume)' : 'Kepulan Sejuk Menurun (Plume)';
       }
     } else if (params.geometry === 'cylinder') {
       const cx = 0.48, cy = 0.56;
@@ -291,7 +318,6 @@ export class ConvectionSim {
       const isUp = params.geometry === 'inclined_up';
       const f = this.getInclinedFrame(W, H, params.tilt, isUp);
 
-      // Garis rujukan menegak + lengkok sudut θ
       ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -314,7 +340,6 @@ export class ConvectionSim {
       const startY = isHot ? f.halfLen : -f.halfLen;
       const endY = isHot ? -f.halfLen : f.halfLen;
 
-      // Kontur haba mengikut bentuk lengkung lapisan sempadan
       if (!isZero) {
         ctx.save();
         ctx.beginPath();
@@ -335,7 +360,6 @@ export class ConvectionSim {
         ctx.restore();
       }
 
-      // Garis putus-putus Lapisan Sempadan melengkung (x^1/4 + transisi turbulen)
       if (this.showBL && !isZero) {
         ctx.strokeStyle = '#d97706';
         ctx.setLineDash([6, 4]);
@@ -351,7 +375,6 @@ export class ConvectionSim {
         ctx.setLineDash([]);
       }
 
-      // Penebat belakang & plat aktif
       ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
       ctx.fillRect(nSign > 0 ? -12 : 6, -f.halfLen, 6, f.halfLen * 2);
       ctx.fillStyle = surfColor;
@@ -376,7 +399,6 @@ export class ConvectionSim {
       ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
       ctx.fillRect(0, 0, px - 10, H);
 
-      // Kontur haba berbentuk lengkung lapisan sempadan sebenar
       if (!isZero) {
         ctx.save();
         ctx.beginPath();
@@ -399,7 +421,6 @@ export class ConvectionSim {
 
       if (this.showBL) {
         if (!isZero) {
-          // Lengkung Lapisan Sempadan δ(x) ~ x^(1/4) (Laminar) & pengembangan turbulen
           ctx.strokeStyle = '#d97706';
           ctx.setLineDash([6, 4]);
           ctx.lineWidth = 2.2;
@@ -413,7 +434,6 @@ export class ConvectionSim {
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Penanda titik peralihan turbulen jika Ra_L >= 1e9
           if (results.Ra >= 1e9) {
             const xCr = Math.max(0.18, Math.min(0.85, Math.cbrt(1e9 / results.Ra)));
             const yCr = startY + xCr * (endY - startY);
@@ -482,7 +502,7 @@ export class ConvectionSim {
     }
     ctx.restore();
 
-    // 3. Kemas Kini & Lukis Zarah
+    // 3. Kemas Kini & Lukis Zarah (Dengan Kepulan Berterusan & Sedutan Masuk Lancar)
     const dirY = isHot ? -1 : 1;
     const incFrame = isInclined ? this.getInclinedFrame(W, H, params.tilt, params.geometry === 'inclined_up') : null;
 
@@ -497,55 +517,88 @@ export class ConvectionSim {
             const dx = px - f.cx, dy = py - f.cy;
             const s = dx * f.tx + dy * f.ty;
             const n = dx * f.nx + dy * f.ny;
-            const inPlate = Math.abs(s) <= f.halfLen * 1.05;
+            const inPlate = Math.abs(s) <= f.halfLen;
+            const pastTrailingEdge = isHot ? (s > f.halfLen) : (s < -f.halfLen);
             const progress = isHot ? (s + f.halfLen) / (2 * f.halfLen) : (f.halfLen - s) / (2 * f.halfLen);
             const blPx = 6 + getBLThicknessFrac(progress, results.Ra, W * 0.17);
 
-            if (inPlate && n > 6 && n < blPx) {
-              const eta = (n - 6) / Math.max(1, blPx - 6);
+            if (inPlate && n > 4 && n < blPx) {
+              const eta = Math.max(0.05, (n - 4) / Math.max(1, blPx - 4));
               const uProfile = (eta * Math.pow(1 - eta, 2)) / 0.148;
-              const speedPx = (0.7 + uProfile * 3.2 * speedFactor) * (isHot ? 1 : -1);
-              let vpx = f.tx * speedPx;
-              let vpy = f.ty * speedPx;
+              const speedPx = (1.1 + uProfile * 3.0 * speedFactor) * (isHot ? 1 : -1);
+              let vpx = f.tx * speedPx - f.nx * (0.28 * eta);
+              let vpy = f.ty * speedPx - f.ny * (0.28 * eta);
               if (results.isSeparating && progress > 0.45) {
-                vpy += (isHot ? -1 : 1) * 0.9 * progress;
+                vpy += dirY * 1.0 * progress;
               }
               if (turb && progress > 0.55) {
                 vpx += f.nx * Math.sin(this.time * 4 + s * 0.08) * 1.1;
               }
               vx = vpx / W;
               vy = vpy / H;
-              p.tempFrac += (1 - eta - p.tempFrac) * 0.12;
+              p.tempFrac += (1 - eta * 0.85 - p.tempFrac) * 0.15;
+            } else if (pastTrailingEdge && n > -20 && n < W * 0.24) {
+              // Kepulan berterusan melepasi hujung plat senget — tiada tompokan!
+              const plumeSpeed = (1.8 + p.tempFrac * 2.2) * speedFactor;
+              vx = (f.tx * plumeSpeed * 0.35 * (isHot ? 1 : -1)) / W;
+              vy = (dirY * plumeSpeed) / H;
+              p.tempFrac *= 0.988;
             } else {
-              const pull = (inPlate && n > 0) ? -0.25 * speedFactor : 0;
+              // Sedutan masuk (entrainment) ke arah permukaan aktif
+              const pull = (n > 0) ? -0.65 * speedFactor : 0;
               vx = (f.nx * pull) / W;
-              vy = (f.ny * pull + dirY * 0.12) / H;
+              vy = (f.ny * pull + dirY * 0.18) / H;
               p.tempFrac *= 0.95;
             }
 
-            if (Math.abs(s) <= f.halfLen && Math.abs(n) < 10) {
-              const pushN = n >= 0 ? 11 : -11;
+            // Halangan pepejal plat senget
+            if (inPlate && Math.abs(n) < 9) {
+              const pushN = n >= 0 ? 10 : -10;
               p.x = (f.cx + f.tx * s + f.nx * pushN) / W;
               p.y = (f.cy + f.ty * s + f.ny * pushN) / H;
             }
           } else if (params.geometry === 'vertical') {
             const dist = p.x - 0.255;
             const inY = p.y >= 0.14 && p.y <= 0.86;
-            const progress = isHot ? (0.86 - p.y) / 0.72 : (p.y - 0.14) / 0.72;
-            const blWidth = getBLThicknessFrac(progress, results.Ra, 0.20);
-            if (inY && dist > 0 && dist < blWidth) {
-              const eta = dist / Math.max(0.005, blWidth);
-              const uProfile = (eta * Math.pow(1 - eta, 2)) / 0.148;
-              vy = dirY * (0.001 + uProfile * 0.0055 * speedFactor);
-              vx = -0.0003 * (1 - eta);
-              p.tempFrac += (1 - eta - p.tempFrac) * 0.12;
-              if (turb && progress > 0.55) vx += Math.sin(this.time * 4 + p.y * 25) * 0.0018;
+            const pastTrailing = isHot ? (p.y < 0.14) : (p.y > 0.86);
+            const beforeLeading = isHot ? (p.y > 0.86) : (p.y < 0.14);
+
+            if (inY && dist > 0) {
+              const progress = isHot ? (0.86 - p.y) / 0.72 : (p.y - 0.14) / 0.72;
+              const blWidth = getBLThicknessFrac(progress, results.Ra, 0.20);
+              if (dist < blWidth) {
+                // Di dalam lapisan sempadan: pecut mengikut profil u(y) + sedikit sedutan masuk di luar
+                const eta = Math.max(0.06, dist / Math.max(0.01, blWidth));
+                const uProfile = (eta * Math.pow(1 - eta, 2)) / 0.148;
+                vy = dirY * (0.0018 + uProfile * 0.0050 * speedFactor);
+                vx = -0.00055 * speedFactor * eta;
+                p.tempFrac += (1 - eta * 0.85 - p.tempFrac) * 0.16;
+                if (turb && progress > 0.55) vx += Math.sin(this.time * 4 + p.y * 25) * 0.0018;
+              } else {
+                // Zon ambien kanan: sedutan masuk (entrainment) melengkung secara lancar ke arah plat
+                const pullStrength = Math.max(0.35, 1 - (dist - blWidth) * 1.1);
+                vx = -0.0014 * speedFactor * pullStrength;
+                vy = dirY * 0.00045 * speedFactor * pullStrength;
+                p.tempFrac *= 0.94;
+              }
+            } else if (pastTrailing && dist > -0.02 && dist < 0.26) {
+              // KEPULAN BERTERUSAN (Plume): terus naik (panas) atau turun (sejuk) melepasi hujung plat!
+              const spread = Math.max(0, 1 - Math.abs(dist - 0.09) / 0.18);
+              vy = dirY * (0.0032 + spread * 0.0030) * speedFactor;
+              vx = (Math.random() - 0.5) * 0.0008 + (turb ? Math.sin(this.time * 5 + p.y * 22) * 0.0015 : 0);
+              p.tempFrac *= 0.985; // Kekalkan warna suhu secara beransur-ansur
+            } else if (beforeLeading && dist > 0 && dist < 0.45) {
+              // Udara ambien di pinggir depan ditarik masuk ke pangkal plat
+              vx = -0.0011 * speedFactor;
+              vy = dirY * 0.0012 * speedFactor;
+              p.tempFrac *= 0.94;
             } else {
-              vx = inY && dist > 0 ? -0.00045 * speedFactor : 0;
-              vy = dirY * 0.00018;
+              vx = -0.0007 * speedFactor;
+              vy = dirY * 0.0003 * speedFactor;
               p.tempFrac *= 0.94;
             }
-            if (p.x < 0.26) p.x = 0.262;
+
+            if (p.x < 0.26 && inY) p.x = 0.264;
           } else if (params.geometry === 'cylinder') {
             const cx = 0.48, cy = 0.56;
             const aspect = W / H;
@@ -553,39 +606,39 @@ export class ConvectionSim {
             const rNorm = 0.105 * Math.min(1, aspect);
             const dist = Math.hypot(dx, dy);
             if (dist < rNorm + 0.09) p.tempFrac += (1 - p.tempFrac) * 0.15;
-            else p.tempFrac *= 0.96;
-            const inPlume = Math.abs(p.x - cx) < 0.10 && (isHot ? p.y < cy : p.y > cy);
+            else p.tempFrac *= 0.975;
+            const inPlume = Math.abs(p.x - cx) < 0.11 && (isHot ? p.y < cy : p.y > cy);
             if (inPlume) {
-              vy = dirY * (0.0018 + p.tempFrac * 0.0045 * speedFactor);
+              vy = dirY * (0.0022 + p.tempFrac * 0.0045 * speedFactor);
               vx = (cx - p.x) * 0.010 + (turb ? Math.sin(this.time * 5 + p.y * 20) * 0.0018 : 0);
             } else {
-              vy = dirY * (0.0005 + p.tempFrac * 0.002 * speedFactor);
-              vx = (cx - p.x) * 0.0018;
+              vy = dirY * (0.0008 + p.tempFrac * 0.002 * speedFactor);
+              vx = (cx - p.x) * 0.0022;
             }
             const minR = rNorm + 0.016;
             if (dist < minR && dist > 0.0001) {
               const nx = dx / dist, ny = dy / dist;
               p.x = cx + (nx * minR) / aspect;
               p.y = cy + ny * minR;
-              vx = (dx >= 0 ? 1 : -1) * 0.0022 * speedFactor;
-              vy = dirY * 0.0018 * speedFactor;
+              vx = (dx >= 0 ? 1 : -1) * 0.0024 * speedFactor;
+              vy = dirY * 0.0020 * speedFactor;
             }
           } else if (params.geometry === 'horiz_up') {
             const py = 0.68;
             const overPlate = p.x >= 0.20 && p.x <= 0.76;
             const distY = py - p.y;
             if (overPlate && distY > 0 && distY < 0.09) p.tempFrac += (1 - p.tempFrac) * 0.14;
-            else p.tempFrac *= 0.96;
+            else p.tempFrac *= 0.975;
             if (!results.isTrapped) {
               if (distY > 0 && distY < 0.13 && overPlate) {
                 vx = (0.48 - p.x) * 0.013 * speedFactor;
-                vy = -0.001 - p.tempFrac * 0.0028 * speedFactor;
-              } else if (Math.abs(p.x - 0.48) < 0.14 && p.y < py) {
-                vy = -0.0022 - p.tempFrac * 0.0045 * speedFactor;
+                vy = -0.0012 - p.tempFrac * 0.0028 * speedFactor;
+              } else if (Math.abs(p.x - 0.48) < 0.15 && p.y < py) {
+                vy = -0.0026 - p.tempFrac * 0.0045 * speedFactor;
                 vx = (turb ? Math.sin(this.time * 4 + p.y * 22) * 0.0018 : 0);
               } else {
-                vx = (0.48 - p.x) * 0.0018;
-                vy = 0.00035;
+                vx = (0.48 - p.x) * 0.0022;
+                vy = 0.0004;
               }
             } else {
               vy = 0.00025;
@@ -597,20 +650,20 @@ export class ConvectionSim {
             const underPlate = p.x >= 0.20 && p.x <= 0.76;
             const distY = p.y - py;
             if (underPlate && distY > 0 && distY < 0.09) p.tempFrac += (1 - p.tempFrac) * 0.14;
-            else p.tempFrac *= 0.96;
+            else p.tempFrac *= 0.975;
             if (results.isTrapped) {
               if (underPlate && distY > 0 && distY < 0.14) {
                 vy = -0.00025;
                 vx = (p.x < 0.48 ? -0.0015 : 0.0015) * speedFactor;
               } else if (!underPlate && p.tempFrac > 0.2) {
-                vy = -0.0032 * speedFactor;
+                vy = -0.0034 * speedFactor;
                 vx = 0;
               } else {
                 vy = -0.00018;
                 vx = 0;
               }
             } else {
-              vy = 0.0014 + p.tempFrac * 0.004 * speedFactor;
+              vy = 0.0016 + p.tempFrac * 0.0042 * speedFactor;
               vx = (0.48 - p.x) * 0.007;
             }
             if (underPlate && p.y < py + 0.018) p.y = py + 0.018;
@@ -620,14 +673,26 @@ export class ConvectionSim {
         p.vx = vx; p.vy = vy;
         p.x += vx; p.y += vy;
 
-        if (p.y < 0.02 || p.y > 0.98 || p.x < 0.02 || p.x > 0.93) {
-          const fresh = this.spawnParticle(params.geometry);
+        // Kitar semula zarah yang keluar kanvas atau melepasi belakang plat menegak
+        const outOfBounds = p.y < 0.01 || p.y > 0.99 || p.x < 0.02 || p.x > 0.93 || (params.geometry === 'vertical' && p.x < 0.25);
+        if (outOfBounds) {
+          const fresh = this.spawnParticle(params.geometry, isHot);
           if (isInclined) {
-            fresh.x = 0.10 + Math.random() * 0.76;
-            fresh.y = isHot ? (0.45 + Math.random() * 0.50) : (0.05 + Math.random() * 0.50);
-          } else if (params.geometry === 'vertical') {
-            fresh.x = 0.32 + Math.random() * 0.58;
-            fresh.y = isHot ? (0.45 + Math.random() * 0.50) : (0.05 + Math.random() * 0.50);
+            const f = incFrame;
+            if (Math.random() < 0.5) {
+              // Spawn berhampiran pinggir depan plat senget pada sisi aktif
+              const leadS = isHot ? (-f.halfLen * (0.4 + Math.random() * 0.6)) : (f.halfLen * (0.4 + Math.random() * 0.6));
+              const leadN = 14 + Math.random() * (W * 0.12);
+              fresh.x = (f.cx + f.tx * leadS + f.nx * leadN) / W;
+              fresh.y = (f.cy + f.ty * leadS + f.ny * leadN) / H;
+            } else {
+              const randS = (Math.random() * 2 - 1) * f.halfLen;
+              const randN = 30 + Math.random() * (W * 0.22);
+              fresh.x = (f.cx + f.tx * randS + f.nx * randN) / W;
+              fresh.y = (f.cy + f.ty * randS + f.ny * randN) / H;
+            }
+            fresh.x = Math.max(0.05, Math.min(0.90, fresh.x));
+            fresh.y = Math.max(0.05, Math.min(0.95, fresh.y));
           } else if (params.geometry === 'horiz_up') {
             fresh.x = Math.random() < 0.5 ? (0.06 + Math.random() * 0.18) : (0.72 + Math.random() * 0.18);
             fresh.y = 0.35 + Math.random() * 0.30;
